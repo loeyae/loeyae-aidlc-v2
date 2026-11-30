@@ -12,8 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import JSZip from "jszip";
 import { parseExportArgs } from "../core/tools/aidlc-export.js";
 import {
 	dispatchDocumentExport,
@@ -23,19 +21,7 @@ import {
 	regularPath,
 	publishExport,
 } from "../core/tools/aidlc-document-export.js";
-import {
-	addProjectProvider,
-	setProjectProviderEnabled,
-} from "../core/tools/aidlc-provider-cli.js";
-import { sha256FileDigest } from "../core/tools/aidlc-project-provider.js";
-const [sourceArg, commit] = process.argv.slice(2);
 const root = mkdtempSync(join(tmpdir(), "document-export-"));
-mkdirSync(join(root, ".aidlc"));
-const source = sourceArg?.includes("://")
-	? sourceArg
-	: sourceArg
-		? pathToFileURL(resolve(sourceArg)).href
-		: undefined;
 const cli = resolve("bin/cli.js");
 function opts(kind: string, input: string, to: string, more: string[] = []) {
 	return parseExportArgs([kind, join(root, input), "--to", to, ...more])!;
@@ -71,11 +57,7 @@ const svg = opts("svg", "diagram.svg", "png"),
 	md = opts("md", "document.md", "docx", ["--toc", "--strip", "内部备注"]);
 const noAuth = run(["export", "svg", svg.input, "--to", "png"], 1);
 assert.match(noAuth.stderr, /explicitly authorize/);
-await assert.rejects(
-	() => dispatchDocumentExport(svg, { project: root, instance: "missing" }),
-	/CONFIG|CAPABILITY|LOCK/,
-);
-assert(!existsSync(join(root, ".aidlc/project-providers.yaml")));
+assert(!existsSync(join(root, ".aidlc")));
 for (const s of [
 	'<svg><image href="https://evil.invalid/a"/></svg>',
 	'<svg><style>@import "https://evil.invalid";</style></svg>',

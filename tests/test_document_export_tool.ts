@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import JSZip from "jszip";
 import { parseExportArgs } from "../core/tools/aidlc-export.js";
 import {
@@ -22,19 +21,13 @@ import {
 	regularPath,
 	publishExport,
 } from "../core/tools/aidlc-document-export.js";
-import {
-	addProjectProvider,
-	setProjectProviderEnabled,
-} from "../core/tools/aidlc-provider-cli.js";
-import { sha256FileDigest } from "../core/tools/aidlc-project-provider.js";
-const [sourceArg, commit] = process.argv.slice(2);
+import { sha256FileDigest } from "../core/tools/aidlc-digest.js";
+const [project, revision] = process.argv.slice(2);
+if (!project || !revision)
+	throw Error(
+		"Pass the project containing document tools and its trusted commit",
+	);
 const root = mkdtempSync(join(tmpdir(), "document-export-"));
-mkdirSync(join(root, ".aidlc"));
-const source = sourceArg?.includes("://")
-	? sourceArg
-	: sourceArg
-		? pathToFileURL(resolve(sourceArg)).href
-		: undefined;
 const cli = resolve("bin/cli.js");
 function opts(kind: string, input: string, to: string, more: string[] = []) {
 	return parseExportArgs([kind, join(root, input), "--to", to, ...more])!;
@@ -70,11 +63,6 @@ const svg = opts("svg", "diagram.svg", "png"),
 	md = opts("md", "document.md", "docx", ["--toc", "--strip", "内部备注"]);
 const noAuth = run(["export", "svg", svg.input, "--to", "png"], 1);
 assert.match(noAuth.stderr, /explicitly authorize/);
-await assert.rejects(
-	() => dispatchDocumentExport(svg, { project: root, instance: "missing" }),
-	/CONFIG|CAPABILITY|LOCK/,
-);
-assert(!existsSync(join(root, ".aidlc/project-providers.yaml")));
 for (const s of [
 	'<svg><image href="https://evil.invalid/a"/></svg>',
 	'<svg><style>@import "https://evil.invalid";</style></svg>',
@@ -110,32 +98,7 @@ assert.throws(
 );
 assert.deepEqual(readFileSync(svg.output), old);
 rmSync(svg.output);
-if (!source || !commit)
-	throw Error(
-		"usage: test_document_export_provider.ts <Git URL or fixture> <immutable SHA>",
-	);
-const fixture = source.startsWith("file:");
-writeFileSync(
-	join(root, ".aidlc/provider-git-policy.json"),
-	JSON.stringify({
-		version: 1,
-		allowed_hosts: fixture ? [] : [new URL(source).hostname],
-		allowed_commits: [commit],
-		allow_file_fixtures: fixture,
-	}),
-);
-addProjectProvider(root, {
-	source,
-	ref: commit,
-	subdir: "providers/document-render",
-	instance: "documents",
-	allowFile: fixture,
-	trust: "allowlisted-commit",
-});
-const dispatch = { project: root, instance: "documents" };
-setProjectProviderEnabled(root, "documents", false);
-await assert.rejects(() => dispatchDocumentExport(svg, dispatch), /CAPABILITY/);
-setProjectProviderEnabled(root, "documents", true);
+const dispatch = { project, revision, tool: "document.render" };
 for (const [kind, name, to, extra] of [
 	["svg", "diagram.svg", "png", ["--scale", "2"]],
 	["md", "document.md", "docx", ["--toc", "--strip", "内部备注"]],
@@ -148,9 +111,11 @@ for (const [kind, name, to, extra] of [
 		"--to",
 		to,
 		"--project",
-		root,
-		"--host-provider",
-		"documents",
+		project,
+		"--tool",
+		dispatch.tool,
+		"--revision",
+		revision,
 		...extra,
 	]);
 	const output = opts(kind, name, to).output,
@@ -238,31 +203,16 @@ await dispatchDocumentExport(opts("md", "mermaid.md", "docx"), dispatch);
 console.log(
 	JSON.stringify({
 		artifacts: root,
-		source,
-		commit,
+		project,
+		revision,
 		formats: ["md:docx", "md:pdf", "svg:png"],
-		adversarial: "passed",
 		docx_page_layout: "not yet rendered",
 	}),
 );
-import {
-	readProjectProviders,
-	PROJECT_PROVIDERS_LOCK_PATH,
-} from "../core/tools/aidlc-project-provider.js";
-import { verifyLockedProviderCache } from "../core/tools/aidlc-provider-git.js";
-// Adversarial hosts are local immutable Git fixtures, never substituted for production rendering above.
 const fake = mkdtempSync(join(tmpdir(), "document-adversary-"));
-mkdirSync(join(fake, "bin"));
-mkdirSync(join(fake, "rules"));
-// Locate by the same enabled-capability selector to avoid assumptions about lock storage.
-import { requireEnabledProviderCapability } from "../core/tools/aidlc-project-provider.js";
-const selected = requireEnabledProviderCapability(
-	root,
-	"document.render",
-	{ project_id: "adversary", stage: "export", module_id: "fixture" },
-	{ protectedGate: true },
-).find((x) => x.intent.instance_id === "documents")!;
-const baseManifest = verifyLockedProviderCache(root, selected.lock).manifest;
+const toolRoot = join(fake, ".agents/tools/test");
+const manifestFile = join(toolRoot, "tool.yaml");
+mkdirSync(join(toolRoot, "bin"), { recursive: true });
 function gitFake(...args: string[]) {
 	const p = spawnSync("git", args, { cwd: fake, encoding: "utf8" });
 	assert.equal(p.status, 0, p.stderr);
@@ -271,29 +221,17 @@ function gitFake(...args: string[]) {
 gitFake("init");
 gitFake("config", "user.email", "test@example.invalid");
 gitFake("config", "user.name", "Document adversary test");
-writeFileSync(join(fake, "rules/catalog.json"), '{"rules":[]}');
-writeFileSync(
-	join(fake, "provider.lock"),
-	'{"lockfileVersion":1,"packages":{}}',
-);
-writeFileSync(
-	join(fake, "sbom.spdx.json"),
-	'{"spdxVersion":"SPDX-2.3","packages":[]}',
-);
-const fakeSource = pathToFileURL(fake).href;
-let fakeCommits: string[] = [];
 const pngData = readFileSync(svg.output).toString("base64");
 const docxData = readFileSync(md.output).toString("base64");
 for (const attack of [
 	"input-drift",
 	"resource-drift",
-	"lock-drift",
+	"manifest-drift",
 	"extra-output",
 	"wrong-invocation",
 	"capability-missing",
 ]) {
-	const inputOriginal = readFileSync(svg.input),
-		lockOriginal = readFileSync(join(root, PROJECT_PROVIDERS_LOCK_PATH));
+	const inputOriginal = readFileSync(svg.input);
 	const target =
 		attack === "resource-drift" ? join(root, "local.png") : svg.input;
 	writeFileSync(join(root, "local.png"), Buffer.from(pngData, "base64"));
@@ -306,41 +244,42 @@ for (const attack of [
 			? 'writeFileSync("extra.txt","undeclared");'
 			: attack === "wrong-invocation"
 				? 'r.binding.invocation="wrong";'
-				: attack === "lock-drift"
-					? `writeFileSync(${JSON.stringify(join(root, PROJECT_PROVIDERS_LOCK_PATH))},"invalid lock");`
+				: attack === "manifest-drift"
+					? `writeFileSync(${JSON.stringify(manifestFile)},"changed manifest");`
 					: attack.endsWith("drift")
 						? `writeFileSync(${JSON.stringify(target)},"changed input");`
 						: "";
 	const code = `import{readFileSync,writeFileSync}from"node:fs";import{createHash}from"node:crypto";let raw="";for await(const b of process.stdin)raw+=b;const r=JSON.parse(raw),sha=x=>"sha256:"+createHash("sha256").update(x).digest("hex");${action}const data=Buffer.from(${JSON.stringify(attack === "resource-drift" ? docxData : pngData)},"base64");process.stdout.write(JSON.stringify({schema:"aidlc.document-candidate/v1",binding:r.binding,request_digest:sha(raw),artifact:{path:"output."+r.recipe.target,media_type:r.recipe.target==="png"?"image/png":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",size:data.length,digest:sha(data),data:data.toString("base64")}}));if(process.connected)process.disconnect();`;
-	writeFileSync(join(fake, "bin/render.mjs"), code);
-	const manifest = structuredClone(baseManifest) as any;
-	manifest.extensions["aidlc.document"].files = {
-		"bin/render.mjs": sha256FileDigest(code),
-	};
-	if (attack === "capability-missing")
-		manifest.extensions["aidlc.document"].formats = [];
-	writeFileSync(join(fake, "provider.yaml"), JSON.stringify(manifest));
-	gitFake("add", ".");
-	gitFake("commit", "-m", attack);
-	const revision = gitFake("rev-parse", "HEAD");
-	fakeCommits.push(revision);
+	writeFileSync(join(toolRoot, "bin/render.mjs"), code);
 	writeFileSync(
-		join(root, ".aidlc/provider-git-policy.json"),
+		manifestFile,
 		JSON.stringify({
-			version: 1,
-			allowed_hosts: fixture ? [] : [new URL(source).hostname],
-			allowed_commits: [commit, ...fakeCommits],
-			allow_file_fixtures: true,
+			operations: {
+				adversary: {
+					description: "Local document fixture",
+					effect: "write",
+					run: { command: "node", script: "bin/render.mjs" },
+					document: {
+						protocol: "aidlc.document-host/v1",
+						formats:
+							attack === "capability-missing"
+								? ["md:pdf"]
+								: ["svg:png", "md:docx"],
+					},
+				},
+			},
 		}),
 	);
-	addProjectProvider(root, {
-		source: fakeSource,
-		ref: revision,
-		instance: `adversary-${fakeCommits.length}`,
-		allowFile: true,
-		trust: "allowlisted-commit",
-	});
-	const currentLock = readFileSync(join(root, PROJECT_PROVIDERS_LOCK_PATH));
+	gitFake("add", ".agents");
+	gitFake(
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		attack,
+	);
+	const pin = gitFake("rev-parse", "HEAD");
 	const testOptions =
 		attack === "resource-drift"
 			? { ...opts("md", "resource.md", "docx"), force: true }
@@ -351,15 +290,14 @@ for (const attack of [
 	await assert.rejects(
 		() =>
 			dispatchDocumentExport(testOptions, {
-				project: root,
-				instance: `adversary-${fakeCommits.length}`,
+				project: fake,
+				tool: "adversary",
+				revision: pin,
 			}),
-		/STALE|DRIFT|CANDIDATE|UNDECLARED|CAPABILITY|CONFIG|LOCK/,
+		/STALE|trusted revision|CANDIDATE|UNDECLARED|CAPABILITY/,
 	);
 	assert.deepEqual(readFileSync(testOptions.output), before);
 	writeFileSync(svg.input, inputOriginal);
-	writeFileSync(join(root, PROJECT_PROVIDERS_LOCK_PATH), currentLock);
-	setProjectProviderEnabled(root, `adversary-${fakeCommits.length}`, false);
 	console.log(`adversarial host ${attack}: rejected; previous output retained`);
 }
 // A junction in the authorized tree must not grant the host an outside resource.
@@ -451,5 +389,8 @@ assert.throws(
 // Feed an actual exported document into the independently locked DOCX style host.
 if (process.env.AIDLC_TEST_ARTIFACT_DIR) {
 	mkdirSync(process.env.AIDLC_TEST_ARTIFACT_DIR, { recursive: true });
-	writeFileSync(join(process.env.AIDLC_TEST_ARTIFACT_DIR, "document-export.docx"), readFileSync(md.output));
+	writeFileSync(
+		join(process.env.AIDLC_TEST_ARTIFACT_DIR, "document-export.docx"),
+		readFileSync(md.output),
+	);
 }

@@ -550,9 +550,8 @@ def test_core_mcp_lifecycle() -> None:
                  Path(env["QODER_CN_MCP_CONFIG"])]
         zcode_path = home / ".zcode/cli/config.json"
         guidance = run_cli(home, ["provider", "help"], env)
-        assert guidance.returncode == 0, guidance.stdout + guidance.stderr
-        assert "no automatic installs" in guidance.stdout
-        assert "provider mcp-apply" not in guidance.stdout and "--approve-config" not in guidance.stdout
+        assert guidance.returncode != 0
+        assert "Unsupported command: provider" in guidance.stderr
         for host in hosts:
             args = ["--harness", host]
             if host in ("kiro-ide", "kiro-cli", "qoder", "codebuddy"):

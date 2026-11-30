@@ -4,7 +4,7 @@ import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { InspectionReport } from "./docx/types";
 export type { InspectionReport } from "./docx/types";
-import { dispatchDocx } from "./aidlc-docx-provider";
+import { dispatchDocx } from "./aidlc-docx-dispatch";
 export async function inspectDocx(input: string): Promise<InspectionReport> {
 	return dispatchDocx({ command: "inspect", input });
 }
@@ -45,17 +45,17 @@ Usage:
   loeyae-aidlc docx validate <output.docx> --against <input.docx> [--json]
 
 Beautify options:
-  --preset <name>       Provider preset (default: professional-zh)
+  --preset <name>       Style preset (default: professional-zh)
   --style-spec <json>   Strict allowlisted custom style specification
   --output <docx>       Required for writing; omitted only with --dry-run
   --dry-run             Report mappings and coverage without writing
   --force               Transactionally replace an existing regular output file
   --json                Emit a versioned machine-readable report
 
-Managed dispatch: --project <path> --host-provider <locked-instance>
-Environment: AIDLC_DOCX_PROJECT, AIDLC_DOCX_HOST_PROVIDER (explicit authorization).
-Missing package: add/lock/enable providers/docx-style; no implicit installation.
-Validate uses the independent Core verifier and needs no Provider.
+Project dispatch: --project <path> --tool <id> --revision <trusted-commit>
+Project root override: AIDLC_DOCX_PROJECT.
+Document tools implement the docx candidate contract and are selected explicitly.
+Validate uses the independent Core verifier.
 
 Inspect is read-only and never downloads external relationships. Beautify is a
 styles-only conservative transform: it preserves direct formatting and permits
@@ -235,7 +235,7 @@ async function main(): Promise<void> {
 		args: string[] = [],
 		dispatch: Record<string, string> = {};
 	for (let i = 0; i < raw.length; i++) {
-		if (["--project", "--host-provider"].includes(raw[i])) {
+		if (["--tool", "--revision", "--project"].includes(raw[i])) {
 			if (dispatch[raw[i]]) throw new Error("duplicate option: " + raw[i]);
 			dispatch[raw[i]] = optionValue(raw, i, raw[i]);
 			i++;
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
 	if (options.command === "inspect") {
 		const report = await dispatchDocx(options, {
 			project: dispatch["--project"],
-			instance: dispatch["--host-provider"],
+			tool: dispatch["--tool"], revision: dispatch["--revision"],
 		});
 		if (options.json) console.log(JSON.stringify(report, null, 2));
 		else printHuman(report);
@@ -259,7 +259,7 @@ async function main(): Promise<void> {
 	if (options.command === "beautify") {
 		const report = await dispatchDocx(options, {
 			project: dispatch["--project"],
-			instance: dispatch["--host-provider"],
+			tool: dispatch["--tool"], revision: dispatch["--revision"],
 		});
 		if (options.json) console.log(JSON.stringify(report, null, 2));
 		else printBeautifyHuman(report);

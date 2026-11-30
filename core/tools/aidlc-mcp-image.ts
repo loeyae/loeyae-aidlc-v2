@@ -5,7 +5,7 @@ export function decodeMcpPng(value: unknown): Buffer {
   return decodeBoundedPng(value, 1024 * 1024, 4_000_000);
 }
 
-/** Shared passive decoder; callers choose fixed bounds, never Provider-supplied limits. */
+/** Shared passive decoder; callers choose fixed bounds, never tool-supplied limits. */
 export function decodeBoundedPng(value: unknown, maxBytes: number, maxPixels: number): Buffer {
   const fail = (): never => { throw new Error("MCP_PNG_UNSUPPORTED_OR_INVALID"); };
   const c = value as Record<string, unknown>;

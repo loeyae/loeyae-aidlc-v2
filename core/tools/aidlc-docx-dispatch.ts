@@ -13,17 +13,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { openDocumentTool, type DocumentSourceOptions } from "./aidlc-document-tool.js";
 import {
-	readLockedProviderFile,
-	verifyLockedProviderCache,
-} from "./aidlc-provider-git.js";
-import {
-	canonicalProviderJson,
-	readProjectProviders,
-	requireEnabledProviderCapability,
+	canonicalJson,
 	sha256FileDigest,
-	sha256ProviderDigest,
-} from "./aidlc-project-provider.js";
+} from "./aidlc-digest.js";
 import { regularPath } from "./aidlc-document-export.js";
 import { runTrustedHost } from "./aidlc-trusted-host.js";
 import {
@@ -38,13 +32,12 @@ import type { BeautifyOptions, BeautifyReport } from "./docx/beautify.js";
 type Options =
 	| (BeautifyOptions & { command: "beautify" })
 	| { command: "inspect"; input: string };
-export interface DocxDispatch {
+export interface DocxDispatch extends DocumentSourceOptions {
 	project?: string;
-	instance?: string;
 	timeout?: number;
 }
 const same = (a: unknown, b: unknown) =>
-	canonicalProviderJson(a) === canonicalProviderJson(b);
+	canonicalJson(a) === canonicalJson(b);
 function fail(s: string): never {
 	throw new Error(s);
 }
@@ -62,7 +55,7 @@ function path(p: string, required = true) {
 	return regularPath(parse(p).root, p, required);
 }
 const hash = (p: string) => sha256FileDigest(readFileSync(path(p)));
-/** Provider invariants/report fields are deliberately not evidence for content preservation. */
+/** Tool invariants/report fields are deliberately not evidence for content preservation. */
 export async function validateDocxCandidate(
 	request: any,
 	candidate: any,
@@ -137,11 +130,6 @@ export async function dispatchDocx(
 	options: Options,
 	dispatch: DocxDispatch = {},
 ): Promise<any> {
-	const instance = dispatch.instance || process.env.AIDLC_DOCX_HOST_PROVIDER;
-	if (!instance)
-		fail(
-			"NEEDS_CAPABILITY: DOCX inspect/beautify moved to document.docx-style; explicitly authorize --host-provider <locked-instance> (no implicit installation)",
-		);
 	const project = realpathSync(
 		dispatch.project || process.env.AIDLC_DOCX_PROJECT || process.cwd(),
 	);
@@ -150,27 +138,7 @@ export async function dispatchDocx(
 		stage: "docx",
 		scope: relative(project, options.input).replace(/\\/g, "/"),
 	};
-	const select = () =>
-		requireEnabledProviderCapability(project, "document.docx-style", context, {
-			protectedGate: true,
-		}).find((x) => x.intent.instance_id === instance);
-	const selected = select();
-	if (!selected)
-		fail(
-			"NEEDS_CAPABILITY: document.docx-style package absent or disabled; add/lock/enable providers/docx-style",
-		);
-	const { manifest } = verifyLockedProviderCache(project, selected.lock);
-	const ext = manifest.extensions?.["aidlc.docx-style"] as any;
-	if (
-		!ext ||
-		ext.schema !== "aidlc.docx-host/v1" ||
-		ext.execution !== "explicit-trusted-host" ||
-		ext.version !== manifest.version ||
-		!ext.platforms?.includes(`${process.platform}-${process.arch}`) ||
-		!ext.files ||
-		!Object.hasOwn(ext.files, manifest.entrypoint.path)
-	)
-		fail("NEEDS_CAPABILITY: unsupported DOCX style host");
+	const source = openDocumentTool(project, dispatch, "docx");
 	const input = path(options.input),
 		inputHash = hash(input);
 	const baseline = await loadEditableDocx(
@@ -214,12 +182,6 @@ export async function dispatchDocx(
 			}
 		}
 	}
-	const lockDigest = readProjectProviders(project).lock.lock_digest;
-	const configFiles = [
-		join(project, ".aidlc/providers.yaml"),
-		join(project, ".aidlc/providers.lock.yaml"),
-	];
-	const configHashes = configFiles.map(hash);
 	const recipe =
 		options.command === "inspect"
 			? { command: "inspect" }
@@ -236,45 +198,38 @@ export async function dispatchDocx(
 		binding: {
 			...context,
 			invocation: randomUUID(),
-			instance,
-			provider: sha256ProviderDigest(selected.lock),
-			lock_digest: lockDigest,
+			tool: source.name,
+			tool_digest: source.digest,
+			source_commit: source.revision,
 			inputs: digests,
 		},
 		recipe,
 		files,
 	};
 	const fresh = () => {
-		if (configFiles.some((file, i) => hash(file) !== configHashes[i]))
-			fail("DOCX_PROVIDER_DRIFT");
+		source.verify();
 		for (const [key, source] of Object.entries(sources))
 			if (hash(source) !== digests[key]) fail("DOCX_INPUT_STALE");
-		if (
-			readProjectProviders(project).lock.lock_digest !== lockDigest ||
-			!same(select()?.lock, selected.lock)
-		)
-			fail("DOCX_PROVIDER_DRIFT");
-		verifyLockedProviderCache(project, selected.lock);
 		if (output) {
 			path(output, false);
 			if ((existsSync(output) ? hash(output) : undefined) !== initialOutput)
 				fail("DOCX_OUTPUT_STALE");
 		}
 	};
-	const session = mkdtempSync(join(tmpdir(), "aidlc-docx-host-"));
+	const session = mkdtempSync(join(realpathSync(tmpdir()), "aidlc-docx-host-"));
 	try {
-		const declared = Object.entries(ext.files) as [string, string][];
+		const declared = Object.entries(source.files) as [string, string][];
 		if (declared.length !== 1)
 			fail("DOCX_PACKAGE_INVALID: expected one self-contained runtime");
 		for (const [file, digest] of declared) {
 			if (!/^bin\/[a-zA-Z0-9_.-]+$/.test(file)) fail("DOCX_PACKAGE_INVALID");
-			const bytes = readLockedProviderFile(project, selected.lock, file);
+			const bytes = source.read(file);
 			if (sha256FileDigest(bytes) !== digest) fail("DOCX_PACKAGE_DRIFT");
 			mkdirSync(join(session, "bin"), { recursive: true });
 			writeFileSync(join(session, file), bytes, { flag: "wx" });
 		}
 		const result = await runTrustedHost(
-			join(session, manifest.entrypoint.path),
+			join(session, source.entrypoint),
 			session,
 			JSON.stringify(request),
 			dispatch.timeout ?? 120000,

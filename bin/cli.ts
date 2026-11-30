@@ -3,7 +3,7 @@
 
 import { createHash } from "crypto";
 import path, { dirname, resolve } from "path";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import { createRequire } from "module";
 import { spawnSync } from "child_process";
 import {
@@ -142,11 +142,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function run(script: string, args: string[], input?: string): never | void {
-  const tsx = require.resolve("tsx/cli");
+  const tsx = pathToFileURL(require.resolve("tsx")).href;
   // 4.11.0: the shared 64 MB limit (Node's default 1 MB overflowed on large reports);
   // an overflow throws a SubprocessOverflowError naming the child. The child's own
   // output, including an overflow it reported, is passed through unchanged.
-  const result = runSync(process.execPath, [tsx, resolve(ROOT, script), ...args], {
+  const result = runSync(process.execPath, ["--import", tsx, resolve(ROOT, script), ...args], {
     stdio: "pipe",
     cwd: process.cwd(),
     encoding: "utf8",
@@ -1230,11 +1230,13 @@ function help(): void {
   methods [read <id>]                        Catalog first; read one method
   assess --input <relative-file.json>        Derive completion from supplied facts
   rules --help                              Scoped project rules and host entry fragments
-  provider help                             Explicit source pinning and knowledge
+  tools list|show|run                         Discover and run project operations
+  references catalog|load                     Read pinned project skill knowledge
+  mcp list|inspect|call|read                  Project-owned MCP connections
   docx --help | export --help                Independent document tools
   install | uninstall [--harness <name>]     Ownership-protected host installation
   build --all | --harness <name>             Generate current host distributions
-  help [tools|docx|export|provider|migration]
+  help [tools|docx|export|migration]
   version
 
 The host executes under user and host permissions. Required verification and
@@ -1242,9 +1244,9 @@ unresolved acceptance remain visible. No command is a prerequisite for work.`);
 }
 function topicHelp(topic?: string): void {
   if (!topic) return help();
-  if (topic === "tools") { console.log("docx --help | export --help | provider help | rules --help | methods | assess --input <file>"); return; }
-  if (["docx", "export", "provider"].includes(topic)) { run(`core/tools/aidlc-${topic === "provider" ? "provider-cli" : topic}.ts`, ["--help"]); return; }
-  if (topic === "migration") { console.log("AIDLC 5 uses one host execution contract. Old stage orchestration and wrappers are removed. Preserve business documents, real approvals, validation results and unknown processes. Resume from actual code/Git and acceptance; do not regenerate old workflow records. Installation replaces only owned assets and removes only recognized AIDLC hooks. Read README.md and knowledge/protocols/host-execution.md."); return; }
+  if (topic === "tools") { console.log("tools --help | mcp --help | references --help | docx --help | export --help | rules --help | methods | assess --input <file>"); return; }
+  if (["docx", "export"].includes(topic)) { run(`core/tools/aidlc-${topic}.ts`, ["--help"]); return; }
+  if (topic === "migration") { console.log("AIDLC 5 uses one host execution contract. Old stage orchestration and wrappers are removed. Preserve business documents, real approvals, validation results and unknown processes. Resume from actual code/Git and acceptance; do not regenerate old workflow records. Installation replaces only owned assets and removes only recognized AIDLC hooks. Migrate project commands to .agents/tools, service connections to .agents/mcp/servers.json and domain knowledge to Skill references. See README.md and core/knowledge/protocols/project-rules.md."); return; }
   throw new Error(`Unknown help topic: ${topic}; use help or help migration`);
 }
 async function main(): Promise<void> {
@@ -1260,7 +1262,9 @@ async function main(): Promise<void> {
       if (input.status !== "read" || input.truncated) throw Error("Assessment input missing or exceeds 64 KiB");
       console.log(JSON.stringify((await import("../core/tools/aidlc-completion")).evaluateCompletion(JSON.parse(input.text!)), null, 2)); break;
     }
-    case "provider": run("core/tools/aidlc-provider-cli.ts", rest); break;
+    case "references": (await import("../core/tools/aidlc-skill-knowledge.js")).runReferences(rest); break;
+    case "tools": await (await import("../core/tools/aidlc-project-tools.js")).runProjectTools(rest, hostCliSpawnSpec); break;
+    case "mcp": await (await import("../core/tools/aidlc-project-mcp.js")).runProjectMcp(rest); break;
     case "docx": run("core/tools/aidlc-docx.ts", rest); break;
     case "export": run("core/tools/aidlc-export.ts", rest); break;
     case "install": deploy(rest, "install"); break;

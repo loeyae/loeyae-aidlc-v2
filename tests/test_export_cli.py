@@ -11,13 +11,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from document_tool_cli import document_tool_args
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "bin" / "cli.js"
 
 
 def run_cli(*arguments: str, timeout: int = 240) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["node", str(CLI), *arguments],
+        ["node", str(CLI), *arguments, *document_tool_args(arguments)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -234,14 +236,14 @@ flowchart TD
 
 def main() -> None:
     test_help()
-    if not os.environ.get("AIDLC_EXPORT_HOST_PROVIDER"):
+    if not os.environ.get("AIDLC_TEST_EXPORT_REVISION"):
         with tempfile.TemporaryDirectory(prefix="aidlc-export-missing-") as temp:
             svg, _ = write_fixtures(Path(temp))
             result = run_cli("export", "svg", str(svg), "--to", "png")
             assert result.returncode != 0
-            assert "explicitly authorize --host-provider" in result.stderr
+            assert "explicitly authorize --tool" in result.stderr
             assert not svg.with_suffix(".png").exists()
-        print("Export migration diagnostic passed; set AIDLC_EXPORT_PROJECT and AIDLC_EXPORT_HOST_PROVIDER for locked production-package regressions")
+        print("Export migration diagnostic passed; set AIDLC_EXPORT_PROJECT and AIDLC_TEST_EXPORT_REVISION for locked production-package regressions")
         return
     with tempfile.TemporaryDirectory(prefix="aidlc-export-test-") as temp:
         directory = Path(temp)

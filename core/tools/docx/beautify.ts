@@ -9,7 +9,7 @@ import {
 	type InvariantSummary,
 	type OutputArtifact,
 } from "./package";
-import { dispatchDocx } from "../aidlc-docx-provider";
+import { dispatchDocx } from "../aidlc-docx-dispatch";
 const hash = (p: string) => {
 	assertRegularDocxInput(p);
 	return createHash("sha256").update(readFileSync(p)).digest("hex");

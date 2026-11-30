@@ -11,13 +11,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from document_tool_cli import document_tool_args
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "bin" / "cli.js"
 
 
 def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["node", str(CLI), *arguments],
+        ["node", str(CLI), *arguments, *document_tool_args(arguments)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -171,11 +173,11 @@ def test_exported_docx(directory: Path) -> None:
     markdown.write_text("# 自动生成文档\n\n## 概览\n\n这是导出器生成的 DOCX。\n", encoding="utf-8")
     exported = directory / "generated.docx"
     result = run_cli("export", "md", str(markdown), "--to", "docx", "--output", str(exported))
-    if not os.environ.get("AIDLC_EXPORT_HOST_PROVIDER"):
+    if not os.environ.get("AIDLC_TEST_EXPORT_REVISION"):
         assert result.returncode != 0
-        assert "explicitly authorize --host-provider" in result.stderr
+        assert "explicitly authorize --tool" in result.stderr
         assert not exported.exists()
-        print("Exported DOCX integration requires explicit locked Provider; migration diagnostic passed")
+        print("Exported DOCX integration requires an explicitly selected export tool and revision; migration diagnostic passed")
         return
     assert result.returncode == 0, result.stderr
 
@@ -216,13 +218,13 @@ def test_fail_closed(directory: Path) -> None:
 
 def main() -> None:
     test_help()
-    if not os.environ.get("AIDLC_DOCX_HOST_PROVIDER"):
+    if not os.environ.get("AIDLC_TEST_DOCX_REVISION"):
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp) / "source.docx"
             write_docx(source)
             result = run_cli("docx", "inspect", str(source))
-            assert result.returncode != 0 and "explicitly authorize --host-provider" in result.stderr
-        print("DOCX missing-package diagnostic passed; SKIP production inspect (set AIDLC_DOCX_PROJECT/HOST_PROVIDER)")
+            assert result.returncode != 0 and "explicitly authorize --tool" in result.stderr
+        print("DOCX missing-package diagnostic passed; SKIP production inspect (set AIDLC_DOCX_PROJECT and AIDLC_TEST_DOCX_REVISION)")
         return
     with tempfile.TemporaryDirectory(prefix="aidlc-docx-inspect-") as temp:
         directory = Path(temp)

@@ -36,15 +36,17 @@
     "test": "node scripts/test-core.mjs",
     "test:install": "node scripts/run-python.mjs tests/test_installer_lifecycle.py",
     "test:package": "node scripts/test-package.mjs",
-    "test:providers": "node scripts/test-providers.mjs",
+    "test:document-tools": "node scripts/test-document-tools.mjs",
     "install-skill": "tsx bin/cli.ts install"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
     "@xmldom/xmldom": "0.9.12",
     "jszip": "3.10.1",
     "markdown-it": "15.0.3",
     "tsx": "^4.0.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",

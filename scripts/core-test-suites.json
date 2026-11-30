@@ -13,6 +13,10 @@
   ],
   [
     "tsx",
+    "tests/test_project_tools.ts"
+  ],
+  [
+    "tsx",
     "tests/test_current_execution.ts"
   ],
   [
@@ -29,7 +33,7 @@
   ],
   [
     "tsx",
-    "tests/test_docx_provider_fixture.ts",
+    "tests/test_docx_tool_fixture.ts",
     { "requiresPython": true }
   ],
   [
@@ -51,14 +55,6 @@
   [
     "tsx",
     "tests/test_project_delivery.ts"
-  ],
-  [
-    "tsx",
-    "tests/test_project_provider_lifecycle.ts"
-  ],
-  [
-    "node",
-    "tests/test_provider_integration_plan.mjs"
   ],
   [
     "python",

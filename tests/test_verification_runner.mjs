@@ -50,20 +50,20 @@ try {
 
   const withoutPython = { ...process.env, AIDLC_TEST_PYTHON: path.join(root, 'missing-python') };
   const nodeOutput = path.join(root, 'node-only');
-  const nodeOnly = spawnSync(process.execPath, ['scripts/test-core.mjs', '--suite', 'test_provider_integration_plan', '--suite', 'test_current_distribution', '--fail-fast'], {
+  const nodeOnly = spawnSync(process.execPath, ['scripts/test-core.mjs', '--suite', 'test_host_detection', '--suite', 'test_current_distribution', '--fail-fast'], {
     encoding: 'utf8', windowsHide: true, env: { ...withoutPython, AIDLC_TEST_OUTPUT: nodeOutput },
   });
   assert.equal(nodeOnly.status, 0, `A Node-only selection must run without Python: ${nodeOnly.stdout}${nodeOnly.stderr}`);
   const nodeSummary = JSON.parse(fs.readFileSync(path.join(nodeOutput, 'results.json'), 'utf8'));
   assert.equal(nodeSummary.exit, 0); assert.equal(nodeSummary.selection.scope, 'selected');
-  assert.deepEqual(nodeSummary.selection.suites, ['test_current_distribution', 'test_provider_integration_plan']);
-  assert.deepEqual(nodeSummary.records.map(r => [r.name, r.exit]), [['build', 0], ['test_current_distribution', 0], ['test_provider_integration_plan', 0]]);
+  assert.deepEqual(nodeSummary.selection.suites, ['test_host_detection', 'test_current_distribution']);
+  assert.deepEqual(nodeSummary.records.map(r => [r.name, r.exit]), [['build', 0], ['test_host_detection', 0], ['test_current_distribution', 0]]);
   assert.deepEqual(nodeSummary.not_run, []);
 
   for (const [name, args] of [
     ['python-direct', ['--suite', 'test_docx_inspect']],
-    ['python-fixture', ['--suite', 'test_docx_provider_fixture']],
-    ['python-mixed', ['--suite', 'test_provider_integration_plan', '--suite', 'test_docx_provider_fixture']],
+    ['python-fixture', ['--suite', 'test_docx_tool_fixture']],
+    ['python-mixed', ['--suite', 'test_host_detection', '--suite', 'test_docx_tool_fixture']],
     ['python-full', []],
   ]) {
     const output = path.join(root, name);

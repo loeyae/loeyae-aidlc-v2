@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Compatibility CLI and parameter parser; rendering is exclusively Provider-owned. */
+/** Document export CLI for a pinned project tool. */
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dispatchDocumentExport } from "./aidlc-document-export.js";
@@ -31,8 +31,8 @@ Usage:
   loeyae-aidlc export svg <input.svg> --to png [options]
 
 Managed dispatch options:
-  --project <path>     Provider configuration root (default: current directory)
-  --host-provider <id> Explicit authorization for a locked trusted host package
+  --project <path>     Project declarations root (default: current directory)
+  --tool <id> --revision <commit>  Use a trusted project document tool
   --project-id <id>    Binding identity (default: project directory name)
   --stage <name>       Binding stage (default: export)
   --scope <name>       Binding scope (default: input relative path)
@@ -40,6 +40,7 @@ Managed dispatch options:
 Common options:
   --output <path>       Output path (default: input basename + target extension)
   --force               Replace an existing regular output file
+  --font-dir <path>     Local font directory for the renderer; repeatable
   --browser <path>      Chrome/Chromium/Edge executable for PDF or Mermaid
 
 Markdown options:
@@ -53,7 +54,6 @@ SVG options:
   --width <pixels>      Exact PNG width; mutually exclusive with --scale
   --dpi <number>        SVG physical-unit DPI from 72 to 600 (default: 96)
   --background <color>  CSS color or transparent (default: #ffffff)
-  --font-dir <path>     Additional local font directory; repeatable
 
 The exporter never downloads remote images or Mermaid code. Conversion failures
 return a non-zero exit status and never silently substitute another format.
@@ -137,8 +137,8 @@ export function parseExportArgs(argv: string[]): ExportOptions | undefined {
     throw new Error("Markdown export supports only --to docx or --to pdf");
   }
   if (sourceKind === "svg" && target !== "png") throw new Error("SVG export supports only --to png");
-  if (sourceKind === "md" && (width !== undefined || scale !== 1 || dpi !== 96 || background !== "#ffffff" || fontDirs.length)) {
-    throw new Error("--scale, --width, --dpi, --background, and --font-dir are SVG export options");
+  if (sourceKind === "md" && (width !== undefined || scale !== 1 || dpi !== 96 || background !== "#ffffff")) {
+    throw new Error("--scale, --width, --dpi and --background are SVG export options");
   }
   if (sourceKind === "svg" && (stripKeywords.length || templateArgument || toc || pageSize !== "A4")) {
     throw new Error("--strip, --template, --toc, and --page-size are Markdown export options");
@@ -178,7 +178,7 @@ export function parseExportArgs(argv: string[]): ExportOptions | undefined {
 async function main() {
   const args = process.argv.slice(2), renderArgs: string[] = [], dispatch: Record<string,string> = {};
   for (let i = 0; i < args.length; i++) {
-    if (["--project", "--host-provider", "--project-id", "--stage", "--scope"].includes(args[i])) {
+    if (["--tool", "--revision", "--project", "--project-id", "--stage", "--scope"].includes(args[i])) {
       if (dispatch[args[i]]) throw new Error(`duplicate option: ${args[i]}`);
       dispatch[args[i]] = optionValue(args, i, args[i]); i++;
     } else renderArgs.push(args[i]);
@@ -187,7 +187,7 @@ async function main() {
   if (!options) { console.log(usage()); return; }
   await dispatchDocumentExport(options, {
     project: resolve(dispatch["--project"] || process.env.AIDLC_EXPORT_PROJECT || process.cwd()),
-    instance: dispatch["--host-provider"] || process.env.AIDLC_EXPORT_HOST_PROVIDER,
+    tool: dispatch["--tool"], revision: dispatch["--revision"],
     projectId: dispatch["--project-id"], stage: dispatch["--stage"], scope: dispatch["--scope"],
   });
 }

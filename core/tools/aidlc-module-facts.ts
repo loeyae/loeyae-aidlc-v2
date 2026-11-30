@@ -2,9 +2,9 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { DOMParser } from "@xmldom/xmldom";
-import { sha256ProviderDigest } from "./aidlc-project-provider.js";
+import { jsonDigest } from "./aidlc-digest.js";
 import { createHash } from "node:crypto";
-import type { Sha256Digest } from "./aidlc-provider-types.js";
+import type { Sha256Digest } from "./aidlc-digest.js";
 
 export const MODULE_FACTS_PATH = ".aidlc/module-facts.json";
 function fail(message: string): never { throw new Error(`MODULE_FACTS_INVALID: ${message}`); }
@@ -166,7 +166,7 @@ export function readModuleFacts(project: string, moduleId: string | undefined): 
     }
   }
   const body = { module_id: moduleId ?? "", root: module?.root ?? null, sources, dependencies: [...dependencies.values()].sort((a, b) => a.dependency.localeCompare(b.dependency)) };
-  return { ...body, facts_digest: sha256ProviderDigest(body) };
+  return { ...body, facts_digest: jsonDigest(body) };
 }
 
 const boundedVersion = (value: unknown): value is string => typeof value === "string" && /^\d+\.\d+\.\d+(?:-SNAPSHOT)?$/.test(value);

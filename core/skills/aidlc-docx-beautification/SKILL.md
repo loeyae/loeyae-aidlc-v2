@@ -14,9 +14,9 @@ Independent Capability — not an AIDLC phase.
 
 本能力按需检查或美化现有 `.docx`。它独立于阶段编排，不更新 `aidlc/active/aidlc-state.md`、handoff、audit 或 Evidence，也不宣布任何 AI-DLC Stage 完成。
 
-`inspect` 和 `beautify` 由独立、按需 Git 安装并锁定的 `document.docx-style` Provider 承接（Provider 仓库 `providers/docx-style`）。先显式 add/lock/enable 包，再传 `--project <root> --host-provider <instance>`，或显式设置 `AIDLC_DOCX_PROJECT`、`AIDLC_DOCX_HOST_PROVIDER`。缺包时报告 NEEDS_CAPABILITY；不得隐式安装、联网、注册 MCP 或安装字体。该包仅声明 Windows x64。`validate` 是 Core 独立 OPC verifier，无需 Provider。inspect 保持只读；其普通检查和显式自定义样式不要求绑定品牌。
+通过 `tools show document.docx-style` 核对项目工具。使用 `docx inspect` 或 `docx beautify` 时，显式传入工具 ID 和已审核的项目 Git 提交。迁移后的原版 DOCX 工具声明支持 Windows x64。缺少对应实现或平台时报告 NEEDS_CAPABILITY。`validate` 使用 Core 的独立 OPC verifier。
 
-Core 锁定输入 DOCX、自定义 style-spec 的原始字节、调用参数和 Provider revision；Provider 仅输出 invocation 绑定的候选。Core 重新解析原始和候选的关系与 Content Types，检查唯一 styles Part、完整 ZIP 条目集合和全部非样式字节，并复核输入与锁的新鲜度后才发布。不采信 Provider 自报 unchanged。
+Core 固定输入 DOCX、style-spec、调用参数和工具版本。工具输出与本次调用绑定的候选。Core 解析原始和候选文件的关系与 Content Types，核对唯一的 styles Part、完整 ZIP 条目集合和全部非样式字节，发布前复核输入与实现。
 
 ## 输入与写入边界
 
@@ -25,7 +25,7 @@ Core 锁定输入 DOCX、自定义 style-spec 的原始字节、调用参数和 
 - 输入 DOCX 的绝对路径；
 - 只读检查、dry-run 或写入目标；
 - 写入时必须提供与输入不同的显式绝对输出路径；
-- 可选 Provider preset，当前仅支持 `professional-zh`；或严格 allowlist 的自定义 JSON Style Spec；
+- 可选样式 preset，当前仅支持 `professional-zh`；或严格 allowlist 的自定义 JSON Style Spec；
 - 目标已存在时，只有用户明确授权替换才使用 `--force`。
 
 永不原地覆盖或修改源 DOCX。临时验收产物写入会话 scratch 或用户明确指定的安全位置，不写回源目录。不得把真实业务文档复制进源码仓库。
@@ -40,18 +40,17 @@ Core 锁定输入 DOCX、自定义 style-spec 的原始字节、调用参数和 
 4. `docx validate --against`：验证 Part 集合不变、所有非 styles Part 字节完全相同、正文文本不变。
 
 ```bash
-# 以下 inspect/beautify 命令需要预先显式设置这两个值，validate 不需要：
-export AIDLC_DOCX_PROJECT="/absolute/path/project"
-export AIDLC_DOCX_HOST_PROVIDER="docx-styles"
+# 从调用方取得项目根和已审核的完整提交。
+docx_tool=(--project "$DOCX_PROJECT" --tool document.docx-style --revision "$DOCX_TOOL_REVISION")
 
-loeyae-aidlc docx inspect "/absolute/path/input.docx" --json
+loeyae-aidlc docx inspect "/absolute/path/input.docx" "${docx_tool[@]}" --json
 
-loeyae-aidlc docx beautify "/absolute/path/input.docx" \
+loeyae-aidlc docx beautify "/absolute/path/input.docx" "${docx_tool[@]}" \
   --preset professional-zh \
   --dry-run \
   --json
 
-loeyae-aidlc docx beautify "/absolute/path/input.docx" \
+loeyae-aidlc docx beautify "/absolute/path/input.docx" "${docx_tool[@]}" \
   --output "/absolute/path/output.docx" \
   --preset professional-zh \
   --json
@@ -64,7 +63,7 @@ loeyae-aidlc docx validate "/absolute/path/output.docx" \
 自定义 Style Spec 与 `--preset` 互斥：
 
 ```bash
-loeyae-aidlc docx beautify "/absolute/path/input.docx" \
+loeyae-aidlc docx beautify "/absolute/path/input.docx" "${docx_tool[@]}" \
   --output "/absolute/path/output.docx" \
   --style-spec "/absolute/path/style-spec.json" \
   --json
@@ -106,6 +105,6 @@ loeyae-aidlc docx beautify "/absolute/path/input.docx" \
 
 ## 文档导出边界
 
-`loeyae-aidlc export` 由已锁定的 `document.render` Provider 执行；需要显式 `--host-provider <instance>` 和项目 Provider 配置。仅支持 Markdown→DOCX/PDF、SVG→PNG，未启用时不下载安装。Core 锁定输入及本地依赖快照、验证候选后受管发布。DOCX 生成与 `docx inspect/beautify/validate` 是独立操作，导出成功不代表页面版式已审阅。图表视觉 Provider 的 preview/render 不能充当文档 export。
+`loeyae-aidlc export` 使用 `--tool document.render --revision <已审核的项目提交>` 选择渲染工具，支持 Markdown→DOCX/PDF 和 SVG→PNG。Core 固定输入和本地依赖，校验候选后发布。页面版式须以实际打开或渲染的结果验收。
 
 默认执行和续作遵循 [宿主执行协议](../../knowledge/protocols/host-execution.md)。本能力按需调用，不要求流程状态或阶段记录；实际能力所需输入及文件保护约束保持。

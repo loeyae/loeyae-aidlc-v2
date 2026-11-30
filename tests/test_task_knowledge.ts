@@ -1,72 +1,179 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { addProjectProvider, updateProjectProvider, setProjectProviderEnabled, removeProjectProvider, runProviderCli } from "../core/tools/aidlc-provider-cli.js";
-import { catalogProviderKnowledge, loadProviderKnowledge } from "../core/tools/aidlc-task-knowledge.js";
-import { readProjectProviders, sha256FileDigest } from "../core/tools/aidlc-project-provider.js";
-import { validateKnowledgePackage } from "../core/tools/aidlc-provider-knowledge-contract.js";
-const root=fs.mkdtempSync(path.join(os.tmpdir(),"aidlc-task-knowledge-")),source=path.join(root,"source"),project=path.join(root,"project");
-const write=(base:string,file:string,value:unknown)=>{const p=path.join(base,file);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,typeof value==="string"?value:JSON.stringify(value));};
-const git=(...args:string[])=>{const r=spawnSync("git",args,{cwd:source,encoding:"utf8",windowsHide:true});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
-const contents={base:"Required security and permission boundaries",form:"Relevant form behavior and validation",unrelated:"Unrelated service deployment details"};
-const manifest:any={schema:"aidlc.provider/v1.1",provider_id:"test.task-knowledge",name:"Generic task knowledge",version:"1.0.0",kind:"knowledge",capabilities:["knowledge.task"],entrypoint:{path:"bin/offline.js"},ruleset:{id:"task",version:"1.0.0",catalog:"rules/catalog.json"},artifacts:{lock:"provider.lock",sbom:"sbom.spdx.json"},policies:{network:"none",writes:[]},extensions:{"aidlc.knowledge":{schema:"aidlc.knowledge-package/v3",version:"1.0.0",topics:[{capability_id:"knowledge.task",topic:"Task",sections:Object.entries(contents).map(([id,body])=>({id,path:`knowledge/${id}.md`,digest:sha256FileDigest(body),description:`${id} use case`,required:id==="base"}))}]}}};
-const commit=()=>{write(source,"provider.yaml",manifest);git("add",".");git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","commit.gpgsign=false","commit","-m","fixture");return git("rev-parse","HEAD");};
-try{
- fs.mkdirSync(source,{recursive:true});fs.mkdirSync(project,{recursive:true});
- for(const [id,body]of Object.entries(contents))write(source,`knowledge/${id}.md`,body);
- write(source,"bin/offline.js","throw Error('knowledge must never execute');");write(source,"rules/catalog.json",{rules:[]});write(source,"provider.lock",{lockfileVersion:1,packages:{}});write(source,"sbom.spdx.json",{spdxVersion:"SPDX-2.3"});git("init");const first=commit();
- write(project,".aidlc/provider-git-policy.json",{version:1,allow_file_fixtures:true});
- const added=addProjectProvider(project,{source:pathToFileURL(source).href,ref:first,instance:"task",allowFile:true});assert.equal(added.status,"added");
- const input={instance:"task",capability:"knowledge.task"};
- const before=readProjectProviders(project).lock.lock_digest;
- const catalog=catalogProviderKnowledge(project,input);assert.equal(catalog.sections.length,3);assert(catalog.sections.every(s=>!Object.hasOwn(s,"content")));
- assert.deepEqual(loadProviderKnowledge(project,input).sections.map(s=>s.id),["base"]);
- const form=loadProviderKnowledge(project,{...input,sectionIds:["form"]});assert.deepEqual(form.sections.map(s=>s.id),["base","form"]);assert.equal(form.gate_eligible,false);assert.equal(form.permissions_granted,false);
- assert.throws(()=>loadProviderKnowledge(project,{...input,sectionIds:["absent"]}),/Unknown/);assert.throws(()=>loadProviderKnowledge(project,{...input,sectionIds:["form","form"]}),/unique/);
- const cli=runProviderCli(["knowledge-load","task","--project",project,"--capability","knowledge.task","--sections",'["form"]']) as any;assert.deepEqual(cli.sections.map((s:any)=>s.id),["base","form"]);
- for(const command of ["knowledge-confirm","knowledge-verify","run","gate","mcp-apply"])assert.throws(()=>runProviderCli([command,"--project",project]),/unknown/);
- assert.equal(readProjectProviders(project).lock.lock_digest,before);
- for(const p of ["provider-plans","provider-gates","provider-knowledge","provider-invalidations","workflow-registry.json"])assert(!fs.existsSync(path.join(project,".aidlc",p)),p);
- setProjectProviderEnabled(project,"task",false);
- for(const read of [catalogProviderKnowledge,loadProviderKnowledge])assert.throws(()=>read(project,input),/disabled/);
- setProjectProviderEnabled(project,"task",true);
- for(const read of [catalogProviderKnowledge,loadProviderKnowledge])assert.throws(()=>read(project,{...input,capability:"validation.fake"}),/binding/);
- const pinned=readProjectProviders(project).lock.lock_digest;
- manifest.extensions["aidlc.knowledge"].schema="aidlc.knowledge-package/v2";const old=commit();assert.throws(()=>updateProjectProvider(project,"task",old,{allowFile:true}),/rebuild|schema/);assert.equal(readProjectProviders(project).lock.lock_digest,pinned,"failed update preserves current pin");
- for(const version of ["v1","v2"])assert.throws(()=>validateKnowledgePackage({...manifest.extensions["aidlc.knowledge"],schema:`aidlc.knowledge-package/${version}`},"1.0.0"),/rebuild/);
- manifest.extensions["aidlc.knowledge"].schema="aidlc.knowledge-package/v3";manifest.extensions["aidlc.knowledge"].topics[0].sections[0].requires=[{dependency:"npm:vue",exact:"3.5.12"}];const conditional=commit();updateProjectProvider(project,"task",conditional,{allowFile:true});
- const unidentified=catalogProviderKnowledge(project,input);
- assert.equal(unidentified.module_facts.root,null);
- assert.equal(unidentified.sections[0].compatibility,"unknown","missing module identity cannot make required knowledge inapplicable");
- assert.throws(()=>loadProviderKnowledge(project,input),/unresolved/);
- write(project,".aidlc/module-facts.json",{schema:"aidlc.module-facts/v1",modules:[{id:"app",root:"."}]});write(project,"package.json",{dependencies:{vue:"^3.0.0"}});
- const conditionalLock=readProjectProviders(project).lock.lock_digest;
- const uncertain=runProviderCli(["knowledge-catalog","task","--project",project,"--capability","knowledge.task","--module","app"]) as ReturnType<typeof catalogProviderKnowledge>;
- assert.equal(uncertain.sections[0].compatibility,"unknown");
- assert.deepEqual(uncertain.sections[0].requires,[{dependency:"npm:vue",exact:"3.5.12"}]);
- assert.equal(uncertain.module_facts.dependencies[0].status,"unknown");
- assert(uncertain.sections.every(section=>!Object.hasOwn(section,"content")));
- for(const body of Object.values(contents))assert(!JSON.stringify(uncertain).includes(body),"catalog must not disclose chapter bodies");
- assert.equal(uncertain.permissions_granted,false);assert.equal(uncertain.gate_eligible,false);
- assert.throws(()=>loadProviderKnowledge(project,{...input,module:"app"}),/unresolved/);
- assert.throws(()=>loadProviderKnowledge(project,{...input,module:"app",sectionIds:["form"]}),/unresolved/,"choosing an optional section cannot bypass unresolved required content");
- write(project,"package-lock.json",{lockfileVersion:3,packages:{"":{dependencies:{vue:"^3.0.0"}},"node_modules/vue":{version:"4.0.0"}}});
- const conflict=catalogProviderKnowledge(project,{...input,module:"app"});
- assert.equal(conflict.sections[0].compatibility,"conflict");
- assert(conflict.module_facts.dependencies[0].sources.some(source=>source.path==="package-lock.json"));
- assert.throws(()=>loadProviderKnowledge(project,{...input,module:"app"}),/unresolved/);
- fs.unlinkSync(path.join(project,"package-lock.json"));
- write(project,"package.json",{dependencies:{vue:"2.7.16"}});
- assert.equal(catalogProviderKnowledge(project,{...input,module:"app"}).sections[0].compatibility,"mismatch");
- assert.deepEqual(loadProviderKnowledge(project,{...input,module:"app",sectionIds:["form"]}).sections.map(section=>section.id),["form"],"known inapplicability still permits applicable selected content");
- write(project,"package.json",{dependencies:{vue:"3.5.12"}});assert.equal(loadProviderKnowledge(project,{...input,module:"app"}).sections[0].id,"base");
- assert.equal(readProjectProviders(project).lock.lock_digest,conditionalLock,"discovery and loading never refresh the pin");
- manifest.extensions["aidlc.knowledge"].topics[0].sections[1].digest=`sha256:${"0".repeat(64)}`;const tampered=commit();updateProjectProvider(project,"task",tampered,{allowFile:true});assert.throws(()=>loadProviderKnowledge(project,{...input,module:"app",sectionIds:["form"]}),/integrity/);
- for(const p of ["provider-plans","provider-gates","provider-knowledge","provider-invalidations","workflow-registry.json"])assert(!fs.existsSync(path.join(project,".aidlc",p)),p);
- const removed=removeProjectProvider(project,"task");assert.equal(removed.status,"removed");
- for(const read of [catalogProviderKnowledge,loadProviderKnowledge])assert.throws(()=>read(project,input),/absent/);
- console.log("PASS: pinned source, metadata discovery with unknown/conflicting applicability, unresolved required load refusal, unidentified module protection, selective content, integrity/permission boundaries and no state or receipts");
-}finally{fs.rmSync(root,{recursive:true,force:true});}
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { sha256FileDigest } from "../core/tools/aidlc-digest.js";
+import { validateKnowledgePackage } from "../core/tools/aidlc-knowledge-contract.js";
+import type {
+	knowledgeCatalog,
+	knowledgeLoad,
+} from "../core/tools/aidlc-skill-knowledge.js";
+
+const project = mkdtempSync(join(tmpdir(), "aidlc-skill-references-"));
+const directory = ".agents/skills/domain/references/";
+const contents = {
+	base: "Required security boundaries",
+	form: "Form validation",
+	unrelated: "Deployment details",
+};
+const sections = Object.entries(contents).map(([id, body]) => ({
+	id,
+	path: id + ".md",
+	description: id + " rules",
+	required: id === "base",
+	digest: sha256FileDigest(body),
+}));
+const topic = { capability_id: "knowledge.task", topic: "Task", sections };
+const manifest = {
+	schema: "aidlc.knowledge-package/v3",
+	version: "1.0.0",
+	topics: [topic],
+};
+const write = (name: string, value: unknown) => {
+	const file = join(project, name);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(
+		file,
+		typeof value === "string" ? value : JSON.stringify(value),
+	);
+};
+const git = (...args: string[]) =>
+	execFileSync("git", ["-C", project, ...args], { encoding: "utf8" }).trim();
+function commitManifest() {
+	write(directory + "knowledge.json", manifest);
+	git("add", ".agents");
+	git(
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=fixture@example.invalid",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-qm",
+		"skill references",
+	);
+	return git("rev-parse", "HEAD");
+}
+let revision: string;
+function query(
+	mode: "catalog" | "load",
+	args: string[],
+	capability = topic.capability_id,
+) {
+	const output = execFileSync(
+		process.execPath,
+		[
+			resolve("bin/cli.js"),
+			"references",
+			mode,
+			"domain",
+			"--project",
+			project,
+			"--revision",
+			revision,
+			"--capability",
+			capability,
+			...args,
+		],
+		{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+	);
+	return JSON.parse(output);
+}
+const catalog = (...args: string[]): ReturnType<typeof knowledgeCatalog> =>
+	query("catalog", args);
+const load = (...args: string[]): ReturnType<typeof knowledgeLoad> =>
+	query("load", args);
+try {
+	git("init", "-q");
+	for (const [id, body] of Object.entries(contents))
+		write(directory + id + ".md", body);
+	revision = commitManifest();
+	const initial = catalog();
+	assert.equal(initial.source_commit, revision);
+	assert.equal(initial.sections.length, 3);
+	assert(
+		initial.sections.every((section) => !Object.hasOwn(section, "content")),
+	);
+	assert.deepEqual(
+		load().sections.map((section) => section.id),
+		["base"],
+	);
+	write(directory + "form.md", "uncommitted replacement");
+	const selected = load("--section", "form");
+	assert.deepEqual(
+		selected.sections.map((section) => section.content),
+		[contents.base, contents.form],
+	);
+	assert.equal(selected.permissions_granted, false);
+	assert.equal(selected.gate_eligible, false);
+	assert.throws(() => load("--section", "absent"), /Unknown/);
+	assert.throws(() => load("--section", "form", "--section", "form"), /unique/);
+	assert.throws(() => query("catalog", [], "missing"), /topic missing/);
+	assert.equal(
+		git("status", "--porcelain").trim(),
+		"M " + directory + "form.md",
+	);
+	write(directory + "form.md", contents.form);
+	for (const version of ["v1", "v2"]) {
+		assert.throws(
+			() =>
+				validateKnowledgePackage(
+					{ ...manifest, schema: "aidlc.knowledge-package/" + version },
+					manifest.version,
+				),
+			/schema/,
+		);
+	}
+	const requires = [{ dependency: "npm:vue", exact: "3.5.12" }];
+	Object.assign(sections[0], { requires });
+	revision = commitManifest();
+	assert.equal(catalog().module_facts.root, null);
+	assert.equal(catalog().sections[0].compatibility, "unknown");
+	assert.throws(() => load(), /unresolved/);
+	write(".aidlc/module-facts.json", {
+		schema: "aidlc.module-facts/v1",
+		modules: [{ id: "app", root: "." }],
+	});
+	write("package.json", { dependencies: { vue: "^3.0.0" } });
+	const module = ["--module", "app"];
+	const uncertain = catalog(...module);
+	assert.deepEqual(uncertain.sections[0].requires, requires);
+	assert.equal(uncertain.module_facts.dependencies[0].status, "unknown");
+	for (const body of Object.values(contents))
+		assert(!JSON.stringify(uncertain).includes(body));
+	assert.throws(() => load(...module, "--section", "form"), /unresolved/);
+	write("package-lock.json", {
+		lockfileVersion: 3,
+		packages: {
+			"": { dependencies: { vue: "^3.0.0" } },
+			"node_modules/vue": { version: "4.0.0" },
+		},
+	});
+	const conflict = catalog(...module);
+	assert.equal(conflict.sections[0].compatibility, "conflict");
+	assert(
+		conflict.module_facts.dependencies[0].sources.some(
+			(source) => source.path === "package-lock.json",
+		),
+	);
+	assert.throws(() => load(...module), /unresolved/);
+	rmSync(join(project, "package-lock.json"));
+	write("package.json", { dependencies: { vue: "2.7.16" } });
+	assert.equal(catalog(...module).sections[0].compatibility, "mismatch");
+	assert.deepEqual(
+		load(...module, "--section", "form").sections.map((section) => section.id),
+		["form"],
+	);
+	write("package.json", { dependencies: { vue: "3.5.12" } });
+	assert.equal(load(...module).sections[0].content, contents.base);
+	sections[1].digest = `sha256:${"0".repeat(64)}`;
+	revision = commitManifest();
+	assert.throws(() => load(...module, "--section", "form"), /integrity/);
+	console.log(
+		"PASS: pinned Skill references, selective loading, module applicability and content integrity",
+	);
+} finally {
+	rmSync(project, { recursive: true, force: true });
+}

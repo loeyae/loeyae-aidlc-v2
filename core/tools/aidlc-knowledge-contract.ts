@@ -1,5 +1,3 @@
-import { isPortableProviderPath } from "./aidlc-provider-types.js";
-
 export const KNOWLEDGE_PACKAGE_SCHEMA = "aidlc.knowledge-package/v3";
 
 export interface KnowledgePackage {
@@ -19,9 +17,9 @@ export interface KnowledgePackage {
   }[];
 }
 
-/** Pure metadata validation shared by installation and offline knowledge delivery. */
+/** Validate skill reference metadata before reading any chapter. */
 export function validateKnowledgePackage(value: unknown, version: string): KnowledgePackage {
-  const fail = (message: string): never => { throw new Error(`extensions["aidlc.knowledge"]: ${message}`); };
+  const fail = (message: string): never => { throw new Error(`knowledge.json: ${message}`); };
   const record = (value: unknown): Record<string, unknown> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) fail("expected object");
     return value as Record<string, unknown>;
@@ -33,10 +31,10 @@ export function validateKnowledgePackage(value: unknown, version: string): Knowl
     if (typeof value !== "string" || !value.trim() || /[\u0000-\u001f\u007f]/.test(value)) fail("expected nonempty text without control characters");
     return value as string;
   };
-  if (value === undefined) fail("missing required extension for knowledge manifest");
+  if (value === undefined) fail("missing knowledge declaration");
   const declaration = record(value);
   exact(declaration, ["schema", "version", "topics"]);
-  if (declaration.schema !== KNOWLEDGE_PACKAGE_SCHEMA) fail(`knowledge package schema must be ${KNOWLEDGE_PACKAGE_SCHEMA}; rebuild the package and update its pinned lock before loading`);
+  if (declaration.schema !== KNOWLEDGE_PACKAGE_SCHEMA) fail(`knowledge package schema must be ${KNOWLEDGE_PACKAGE_SCHEMA}; update the skill reference and select its new revision before loading`);
   if (declaration.version !== version) fail("knowledge package version mismatch");
   if (!Array.isArray(declaration.topics) || !declaration.topics.length) fail("missing topics");
   const capabilities = new Set<string>();
@@ -58,7 +56,7 @@ export function validateKnowledgePackage(value: unknown, version: string): Knowl
       if (ids.has(id)) fail("duplicate section id");
       ids.add(id);
       const path = text(section.path);
-      if (!isPortableProviderPath(path) || path.includes(":")) fail("section path escapes package");
+      if (/[\\:\x00]/.test(path) || path.split("/").some(segment => !segment || segment === "." || segment === "..")) fail("section path escapes package");
       text(section.digest);
     }
     if (!(topic.sections as Record<string, unknown>[]).some(section => section.required === true)) fail("topics must declare required base constraints");

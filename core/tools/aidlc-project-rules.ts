@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { parseDocument, stringify } from "yaml";
 
 type Repository = { root: string; remote?: string };
-type Rule = { id: string; source: string; description: string; always: boolean; include: string[]; exclude: string[]; tasks: string[]; requires: string[] };
+type Rule = { id: string; source: string; description: string; always: boolean; include: string[]; exclude: string[]; tasks: string[]; requires: string[]; tools?: string[] };
 export type RuleScope = Record<string, string[]>;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const inside = (root: string, file: string) => { const rel = path.relative(root, file); return !path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`); };
@@ -19,7 +19,7 @@ function strings(value: unknown, context: string): string[] {
   if (!Array.isArray(list) || list.some(item => typeof item !== "string" || !item.trim())) throw Error(`${context}: expected nonempty strings`);
   return [...new Set(list)];
 }
-function yaml(text: string, source: string): unknown {
+export function parseProjectYaml(text: string, source: string): unknown {
   const doc = parseDocument(text, { uniqueKeys: true });
   if (doc.errors.length || doc.warnings.length) throw Error(`${source}: invalid YAML`);
   return doc.toJS({ maxAliasCount: 0 });
@@ -51,7 +51,7 @@ function identity(remote: string): string {
   try { const parsed = new URL(url); return `${parsed.hostname.toLowerCase()}/${parsed.pathname.replace(/^\/+/, "").replace(/\.git\/?$/, "").replace(/\/$/, "")}`; }
   catch { throw Error("Use an SSH or HTTPS repository remote, not a machine-specific directory"); }
 }
-function confined(root: string, file: string): string {
+export function confined(root: string, file: string): string {
   if (!inside(root, file)) throw Error(`Path outside rule source: ${file}`);
   const actual = fs.realpathSync(file);
   if (!inside(root, actual)) throw Error(`Symlink outside rule source: ${file}`);
@@ -66,7 +66,7 @@ function header(file: string): unknown {
       chunks.push(buffer.subarray(0, count));
       const text = Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/, "");
       const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-      if (match) return yaml(match[1], file);
+      if (match) return parseProjectYaml(match[1], file);
       if (!count) break;
     }
     throw Error(`${file}: missing/oversized YAML front matter; do not assume always or inapplicable`);
@@ -89,7 +89,7 @@ export class ProjectRules {
     const blocks = [...text.matchAll(/^```aidlc-rules\s*\r?\n([\s\S]*?)^```\s*$/gm)];
     if ([...text.matchAll(/^```aidlc-rules\b/gm)].length !== blocks.length) throw Error("Malformed aidlc-rules mapping; do not silently fall back to self");
     if (blocks.length > 1) throw Error("Keep one aidlc-rules mapping in the existing AGENTS.md");
-    const config = blocks.length ? yaml(blocks[0][1], guide) : { repositories: { self: { root: "." } } };
+    const config = blocks.length ? parseProjectYaml(blocks[0][1], guide) : { repositories: { self: { root: "." } } };
     keys(config, ["repositories", "shared"], guide);
     if (!object(config.repositories) || !Object.keys(config.repositories).length) throw Error("Declare repositories in AGENTS.md");
     this.repositories = Object.create(null);
@@ -123,6 +123,17 @@ export class ProjectRules {
     return root;
   }
 
+  verifyToolLocation(repository: string, location: string): string {
+    const file = confined(this.root(repository), location);
+    const dir = fs.statSync(file).isDirectory() ? file : path.dirname(file);
+    const actual = fs.realpathSync(git(dir, ["rev-parse", "--show-toplevel"]));
+    if (actual !== this.root(repository)) {
+      const owner = Object.keys(this.repositories).find(id => path.resolve(this.project, this.repositories[id].root) === actual);
+      if (!owner || this.root(owner) !== actual) throw Error("Unmapped tool repository: " + actual);
+    }
+    return file;
+  }
+
   private rule(id: string): Rule {
     if (typeof id !== "string") throw Error("Expected repository:rule.md");
     const split = id.indexOf(":"), repo = id.slice(0, split), name = relative(id.slice(split + 1));
@@ -132,11 +143,12 @@ export class ProjectRules {
     const root = this.root(repo), base = confined(root, path.join(root, ".agents/rules"));
     const file = confined(base, path.join(base, name)), meta = header(file);
     if (file !== path.resolve(base, name)) throw Error(`${id}: reference the canonical rule path, not a symlink/alias`);
-    keys(meta, ["description", "always", "include", "exclude", "tasks", "requires"], id);
+    keys(meta, ["description", "always", "include", "exclude", "tasks", "requires", "tools"], id);
     if (typeof meta.description !== "string" || !meta.description.trim()) throw Error(`${id}: description is required`);
     if (meta.always !== undefined && typeof meta.always !== "boolean") throw Error(`${id}: always must be boolean`);
     const rule: Rule = { id, source: file, description: meta.description, always: meta.always === true,
       include: strings(meta.include, id), exclude: strings(meta.exclude, id), tasks: strings(meta.tasks, id), requires: strings(meta.requires, id) };
+    if (meta.tools !== undefined) rule.tools = strings(meta.tools, "tools");
     if (rule.always ? ["include", "exclude", "tasks"].some(key => Object.hasOwn(meta, key)) : !rule.include.length && !rule.tasks.length) throw Error(`${id}: use always alone, or explicit include/tasks; never mix always with filters`);
     if (rule.exclude.length && !rule.include.length) throw Error(`${id}: exclude requires include`);
     for (const pattern of [...rule.include, ...rule.exclude]) rulePattern(pattern);
@@ -199,7 +211,7 @@ export class ProjectRules {
   load(scope: RuleScope, tasks: string[], id: string) {
     const rule = this.select(scope, tasks).selected.find(item => item.id === id);
     if (!rule) throw Error(`Rule is not selected: ${id}`);
-    return { id, source: rule.source, content: fs.readFileSync(rule.source, "utf8").replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "") };
+    return { id, source: rule.source, ...(rule.tools ? { tools: rule.tools } : {}), content: fs.readFileSync(rule.source, "utf8").replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "") };
   }
 
   adapter(repository: string, host: string) {

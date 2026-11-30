@@ -1,4 +1,4 @@
-/** Production Git package integration. Pass a real remote URL and exact revision. */
+/** Production project document tool integration. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -13,36 +13,22 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import JSZip from "jszip";
 import {
-	addProjectProvider,
-	setProjectProviderEnabled,
-} from "../core/tools/aidlc-provider-cli.js";
-import {
 	dispatchDocx,
 	validateDocxCandidate,
-} from "../core/tools/aidlc-docx-provider.js";
+} from "../core/tools/aidlc-docx-dispatch.js";
 import { loadEditableDocx } from "../core/tools/docx/package.js";
 import {
 	beautifyDocx,
 	validateDocxAgainst,
 } from "../core/tools/docx/beautify.js";
-import { sha256FileDigest } from "../core/tools/aidlc-project-provider.js";
-const [source, ref, realSample] = process.argv.slice(2);
+import { sha256FileDigest } from "../core/tools/aidlc-digest.js";
+const [project, revision, realSample] = process.argv.slice(2);
 assert(
-	source && ref,
-	"Pass the remote Provider source and exact revision; fixtures have their own test.",
+	project && revision,
+	"Pass the project containing document tools and its trusted commit",
 );
 const python = process.env.AIDLC_TEST_PYTHON || "python3";
 const root = mkdtempSync(join(tmpdir(), "docx-production-"));
-mkdirSync(join(root, ".aidlc"));
-writeFileSync(
-	join(root, ".aidlc/provider-git-policy.json"),
-	JSON.stringify({
-		version: 1,
-		allowed_hosts: [new URL(source!).hostname],
-		allowed_commits: [ref],
-		allow_file_fixtures: false,
-	}),
-);
 const input = join(root, "source.docx"),
 	output = join(root, "output.docx");
 const runPython = (args: string[], env = process.env) => {
@@ -64,20 +50,7 @@ try {
 		() => dispatchDocx({ command: "inspect", input }, { project: root }),
 		/explicitly authorize/,
 	);
-	addProjectProvider(root, {
-		source,
-		ref,
-		subdir: "providers/docx-style",
-		instance: "styles",
-		trust: "allowlisted-commit",
-	});
-	const dispatch = { project: root, instance: "styles" };
-	setProjectProviderEnabled(root, "styles", false);
-	await assert.rejects(
-		() => dispatchDocx({ command: "inspect", input }, dispatch),
-		/CAPABILITY/,
-	);
-	setProjectProviderEnabled(root, "styles", true);
+	const dispatch = { project, revision, tool: "document.docx-style" };
 	const before = readFileSync(input),
 		statReport = await dispatchDocx({ command: "inspect", input }, dispatch);
 	assert.equal(statReport.document.paragraphs, 7);
@@ -204,13 +177,15 @@ try {
 	}
 	const env = {
 		...process.env,
-		AIDLC_DOCX_PROJECT: root,
-		AIDLC_DOCX_HOST_PROVIDER: "styles",
+		AIDLC_DOCX_PROJECT: project,
+		AIDLC_TEST_DOCX_REVISION: revision,
+		AIDLC_EXPORT_PROJECT: project,
+		AIDLC_TEST_EXPORT_REVISION: revision,
 	};
 	runPython(["tests/test_docx_inspect.py"], env);
 	runPython(["tests/test_docx_beautify.py"], env);
 	console.log(
-		"Production Git add/lock, inspect/dry-run/beautify/validate and forged-candidate tests passed",
+		"Pinned project tool, inspect/dry-run/beautify/validate and forged-candidate tests passed",
 	);
 } finally {
 	rmSync(root, { recursive: true, force: true });

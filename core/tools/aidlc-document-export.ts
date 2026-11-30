@@ -27,17 +27,11 @@ import {
 } from "node:path";
 import { createRequire } from "node:module";
 import JSZip from "jszip";
+import { openDocumentTool, type DocumentSourceOptions } from "./aidlc-document-tool.js";
 import {
-	readLockedProviderFile,
-	verifyLockedProviderCache,
-} from "./aidlc-provider-git.js";
-import {
-	canonicalProviderJson,
-	readProjectProviders,
-	requireEnabledProviderCapability,
+	canonicalJson,
 	sha256FileDigest,
-	sha256ProviderDigest,
-} from "./aidlc-project-provider.js";
+} from "./aidlc-digest.js";
 import { findBrowser, runTrustedHost } from "./aidlc-trusted-host.js";
 import type { ExportOptions } from "./aidlc-export.js";
 const MarkdownIt = createRequire(import.meta.url)("markdown-it");
@@ -49,7 +43,7 @@ function fail(message: string): never {
 	throw new Error(message);
 }
 function same(a: unknown, b: unknown) {
-	return canonicalProviderJson(a) === canonicalProviderJson(b);
+	return canonicalJson(a) === canonicalJson(b);
 }
 export function regularPath(
 	root: string,
@@ -96,9 +90,8 @@ export function validateExportSvg(source: string) {
 			fail("EXPORT_RESOURCE_DENIED: external resource reference");
 	}
 }
-export interface ExportDispatchOptions {
+export interface ExportDispatchOptions extends DocumentSourceOptions {
 	project: string;
-	instance?: string;
 	projectId?: string;
 	stage?: string;
 	scope?: string;
@@ -190,7 +183,7 @@ export function snapshotExportInputs(options: ExportOptions): ExportSnapshot {
 	}
 	if (!Object.keys(files).some((k) => k.startsWith("fonts/")))
 		fail(
-			"NEEDS_CAPABILITY: local font snapshots required; pass --font-dir for SVG",
+			"NEEDS_CAPABILITY: local font snapshots required; pass --font-dir",
 		);
 	const browser = findBrowser(options.browser);
 	if (browser) {
@@ -312,10 +305,6 @@ export async function dispatchDocumentExport(
 	options: ExportOptions,
 	dispatch: ExportDispatchOptions,
 ) {
-	if (!dispatch.instance)
-		fail(
-			"NEEDS_CAPABILITY: export moved to document.render; explicitly authorize --host-provider <locked-instance> (no implicit installation)",
-		);
 	const project = realpathSync(dispatch.project),
 		context = {
 			project_id: dispatch.projectId || basename(project),
@@ -323,44 +312,22 @@ export async function dispatchDocumentExport(
 			scope:
 				dispatch.scope || relative(project, options.input).replace(/\\/g, "/"),
 		};
-	const select = () =>
-		requireEnabledProviderCapability(project, "document.render", context, {
-			protectedGate: true,
-		}).find((x) => x.intent.instance_id === dispatch.instance);
-	const selected = select();
-	if (!selected)
-		fail("NEEDS_CAPABILITY: document.render package is absent or disabled");
-	const { manifest } = verifyLockedProviderCache(project, selected.lock);
-	const ext = manifest.extensions?.["aidlc.document"] as any;
-	if (
-		!ext ||
-		ext.schema !== "aidlc.document-host/v1" ||
-		ext.execution !== "explicit-trusted-host" ||
-		ext.version !== manifest.version ||
-		!Array.isArray(ext.formats) ||
-		!ext.formats.includes(`${options.sourceKind}:${options.target}`) ||
-		!ext.files ||
-		typeof ext.files !== "object"
-	)
-		fail("NEEDS_CAPABILITY: unsupported document host or format");
-	if (!ext.platforms?.includes(`${process.platform}-${process.arch}`))
-		fail("NEEDS_CAPABILITY: document-render platform unavailable");
+	const source = openDocumentTool(project, dispatch, "export", `${options.sourceKind}:${options.target}`);
 	// Check output without changing or deleting the previous version.
 	let ancestor = dirname(options.output);
 	while (!existsSync(ancestor)) ancestor = dirname(ancestor);
 	regularPath(ancestor, options.output, false);
 	if (existsSync(options.output) && !options.force)
 		fail("output already exists; use --force to replace it");
-	const snapshot = snapshotExportInputs(options),
-		lockDigest = readProjectProviders(project).lock.lock_digest;
+	const snapshot = snapshotExportInputs(options);
 	const { input, output, template, fontDirs, browser, force, ...recipe } =
 		options;
 	const binding = {
 		...context,
 		invocation: randomUUID(),
-		instance: dispatch.instance,
-		provider: sha256ProviderDigest(selected.lock),
-		lock_digest: lockDigest,
+		tool: source.name,
+		tool_digest: source.digest,
+		source_commit: source.revision,
 		inputs: snapshot.digests,
 	};
 	const request = {
@@ -375,12 +342,12 @@ export async function dispatchDocumentExport(
 		},
 		files: snapshot.files,
 	};
-	const session = mkdtempSync(join(tmpdir(), "aidlc-document-host-"));
+	const session = mkdtempSync(join(realpathSync(tmpdir()), "aidlc-document-host-"));
 	try {
-		const declared = Object.entries(ext.files) as [string, string][];
+		const declared = Object.entries(source.files) as [string, string][];
 		if (
 			declared.length > 16 ||
-			!Object.hasOwn(ext.files, manifest.entrypoint.path)
+			!Object.hasOwn(source.files, source.entrypoint)
 		)
 			fail("EXPORT_PACKAGE_INVALID");
 		for (const [file, digest] of declared) {
@@ -389,13 +356,13 @@ export async function dispatchDocumentExport(
 				!/^sha256:[a-f0-9]{64}$/.test(digest)
 			)
 				fail("EXPORT_PACKAGE_INVALID");
-			const bytes = readLockedProviderFile(project, selected.lock, file);
+			const bytes = source.read(file);
 			if (sha256FileDigest(bytes) !== digest) fail("EXPORT_PACKAGE_DRIFT");
 			mkdirSync(join(session, "bin"), { recursive: true });
 			writeFileSync(join(session, file), bytes, { flag: "wx" });
 		}
 		const result = await runTrustedHost(
-			join(session, manifest.entrypoint.path),
+			join(session, source.entrypoint),
 			session,
 			JSON.stringify(request),
 			dispatch.timeout ?? 240000,
@@ -410,8 +377,8 @@ export async function dispatchDocumentExport(
 					if (key !== "bin") fail("EXPORT_UNDECLARED_OUTPUT");
 					inspect(p);
 				} else if (
-					!Object.hasOwn(ext.files, key) ||
-					sha256FileDigest(readFileSync(p)) !== ext.files[key]
+					!Object.hasOwn(source.files, key) ||
+					sha256FileDigest(readFileSync(p)) !== source.files[key]
 				)
 					fail("EXPORT_UNDECLARED_OUTPUT");
 				else found.push(key);
@@ -426,12 +393,7 @@ export async function dispatchDocumentExport(
 		);
 		const fresh = () => {
 			assertFresh(snapshot);
-			if (
-				readProjectProviders(project).lock.lock_digest !== lockDigest ||
-				!same(select()?.lock, selected.lock)
-			)
-				fail("EXPORT_PROVIDER_DRIFT");
-			verifyLockedProviderCache(project, selected.lock);
+			source.verify();
 		};
 		publishExport(options.output, data, options.force, fresh);
 		console.log(

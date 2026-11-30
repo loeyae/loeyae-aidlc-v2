@@ -1,4 +1,4 @@
-/** Independent bounded OPC package reader. No styling rules or Provider reports. */
+/** Independent bounded OPC package reader. No styling rules or tool reports. */
 import JSZip from "jszip";
 import { posix } from "node:path";
 import { parseXmlStrict, elements, RELATIONSHIPS_NS } from "./xml";

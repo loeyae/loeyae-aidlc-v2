@@ -65,3 +65,43 @@ loeyae-aidlc rules load --project <映射所在目录> --scope '{"operation":["s
 - 其他宿主：使用 `skill` 片段，通过现有 AIDLC 入口和原生文件读取执行同一选择协议；只有验证了原生匹配能力才启用对应自动适配。宿主权限、用户配置和更高优先级指令保持不变。
 
 迁移时检查旧 always、资源通配符及正文副本，避免宿主先全量注入、AIDLC 随后才过滤。只改本次已授权的相关入口，保留尚未迁移的必需约束；已注入当前上下文的内容不能撤回。工具选择与生成片段的测试不等于实际宿主会话加载证明，更不等于跨端交付完成；如实报告已验证范围，不默认追加完整新会话核验。
+
+## 项目工具与 MCP
+
+工作流继续放在 `.agents/rules/workflows/`。在原规则的 front matter 用 `tools: [qa-release.doctor]` 引用项目操作。选择或加载规则时只返回引用。执行对应步骤时才解析工具、检查参数和副作用，按用户授权运行。在写新脚本前，先按任务查已有操作。多个工作流或 Skill 可以引用同一 ID。
+
+AIDLC 从当前仓库和 `shared` 仓库的 `.agents/tools/*/tool.yaml` 自动发现工具。多仓项目用 `--repository <映射名>` 选择目标仓库，可多次传入。短名有歧义时使用 `仓库名:工具ID`。工具包可声明多个共用实现的操作，脚本和对应测试放在同目录。项目已有构建或 CI 命令可直接登记。
+
+```yaml
+operations:
+  qa-release.doctor:
+    description: 核对 QA 发布环境
+    tasks: [defect-delivery, sit-test]
+    effect: read
+    run:
+      command: python3
+      script: qa_release.py
+      args: [doctor]
+  ssot.document:
+    description: 按文档及修订读取项目资料
+    tasks: [requirements, defect-delivery]
+    effect: read
+    mcp: {server: ssot, tool: get_document, arguments: {project_id: 1}}
+```
+
+`effect` 可取 `read`、`write`、`mixed`，供调用方判断操作范围。脚本相对清单目录，工作目录 `run.cwd` 相对所属仓库根，默认取根目录。原生命令可指定 `run.repository` 选用映射仓库作为工作目录来源。AIDLC 分别传递固定参数和 `--` 后的用户参数，保留子进程退出码。用 `tools list --task <任务>` 查找候选，`--match <文字>` 可按名称或用途筛选，`tools show <ID>` 查看完整声明，`tools run <ID> -- <参数>` 执行。通过 `--project` 从其他目录定位项目。
+
+项目根在 `.agents/mcp/servers.json` 维护 MCP 连接。以下示例中的域名和变量名由项目指定。
+
+```json
+{
+  "servers": {
+    "ssot": {"transport":"http", "url":"https://ssot.example.org/mcp/", "bearerTokenEnv":"SSOT_API_KEY"},
+    "local": {"transport":"stdio", "command":"node", "args":[".agents/mcp/server.cjs"], "env":{"SERVICE_TOKEN":"PROJECT_TOKEN"}}
+  }
+}
+```
+
+`mcp list` 离线列出声明。执行 `mcp inspect ssot` 时，AIDLC 自行连接并枚举服务支持的工具和资源。`mcp call ssot <工具名> -- '<JSON对象>'` 和 `mcp read ssot <URI>` 直接查询。工作流的 MCP 操作可用 `tools run ssot.document -- '<JSON对象>'` 调用，返回服务原始结果及错误状态。项目可在 `mcp.arguments` 固定项目 ID 等标量参数，调用时尝试覆盖会报错。远程使用 Streamable HTTP，本地进程的启动目录为项目根。两种传输都支持 `timeoutMs`，默认 30000。凭据从调用进程的环境读取。使用业务文档时记录服务、查询条件和返回的版本，按该项目的验收规则核对结果。
+
+领域资料归入 `.agents/skills/<id>/references/`。有条件章节的知识包可将原 v3 章节声明保存为 `knowledge.json`，按清单相对路径放入章节。使用 `references catalog|load <id> --capability <能力> --revision <可信完整提交>` 从 Git 读取固定版本，按需传入 `--module` 或重复的 `--section`。普通 Skill 可直接引用其静态资料。

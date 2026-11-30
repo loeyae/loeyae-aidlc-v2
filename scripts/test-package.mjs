@@ -31,8 +31,8 @@ for (const dir of [home, workspace, fakebin, join(home, "tmp")]) mkdirSync(dir, 
 const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData/Roaming"), LOCALAPPDATA: join(home, "AppData/Local"),
   TMP: join(home, "tmp"), TEMP: join(home, "tmp"), TMPDIR: join(home, "tmp"), NODE_PATH: "", NODE_OPTIONS: "",
   AIDLC_INSTALL_STATE_DIR: join(home, "installations"), AIDLC_PROGRAM_FILES_ROOTS: "", AIDLC_APPLICATIONS_ROOT: join(home, "Applications"),
-  AIDLC_EXPORT_PROJECT: "", AIDLC_EXPORT_HOST_PROVIDER: "", AIDLC_DOCX_PROJECT: "", AIDLC_DOCX_HOST_PROVIDER: "",
-  AIDLC_PROVIDER_ALLOW_FILE: "", AIDLC_PACKAGE_SSH_HOME: homedir(), GIT_CONFIG_GLOBAL: join(home, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  AIDLC_EXPORT_PROJECT: "", AIDLC_TEST_EXPORT_REVISION: "", AIDLC_DOCX_PROJECT: "", AIDLC_TEST_DOCX_REVISION: "",
+  AIDLC_PACKAGE_SSH_HOME: homedir(), GIT_CONFIG_GLOBAL: join(home, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
 const npm = process.env.npm_execpath;
 assert(npm && existsSync(npm), "run through npm run test:package so npm_execpath identifies the actual npm CLI");
 const report = { node: process.version, platform: `${process.platform}-${process.arch}`, sandbox, dependency_mode: "npm install --omit=dev --ignore-scripts (local pack tarball and global remote tarball URL); normal configured cache/registry; lifecycle scripts disabled via explicit flag at every invocation, platform optionalDependencies preserved; no source node_modules copied", commands: [], checks: [], skipped: [], options };
@@ -60,6 +60,7 @@ function pack(cwd, label) {
   const original = join(output, info.filename);
   writeFileSync(tarball, readFileSync(original));
   const forbidden = info.files.filter(({ path }) => !path.startsWith("node_modules/") && /(^|\/)(tests|attachments|\.artifacts|\.aidlc|\.multica|\.worktrees|\.git)(\/|$)|(^|\/)\.env($|\.)|AGENTS\.md$|\.tgz$/.test(path));
+  if (label === "candidate") assert(!info.files.some(file => /^(?:core|dist)\/.*(?:aidlc-[^/]*provider|provider-(?:invocation|offline-knowledge))/.test(file.path)), "retired Provider files in candidate tarball");
   assert.deepEqual(forbidden, [], "tarball contains local state or developer files");
   assert.deepEqual(info.files.filter(({ path }) => /(^|\/)(\.npmrc|\.gitconfig|id_rsa|id_ed25519|credentials|known_hosts)$|(^|\/)\.env($|\.)/.test(path)), [], "tarball contains credential/configuration files");
   const paths = new Set(info.files.map(f => f.path));
@@ -154,7 +155,15 @@ try {
     assert.match(cli(candidate, "version", ["--version"]), new RegExp(report.candidate.version.replaceAll(".", "\\.")));
     cli(candidate, "method-catalog", ["methods"]);
     cli(candidate, "method-read", ["methods", "read", "aidlc-application-design"]);
-    cli(candidate, "provider-help", ["provider", "help"]);
+    const project = join(sandbox, "packaged project tools");
+    const tool = join(project, ".agents", "tools", "sample");
+    mkdirSync(tool, { recursive: true });
+    run("tool-project-git", "git", ["init", "-q", project]);
+    writeFileSync(join(tool, "tool.yaml"), JSON.stringify({ operations: { echo: { description: "Echo arguments", effect: "read", run: { command: process.execPath, script: "echo.cjs" } } } }));
+    writeFileSync(join(tool, "echo.cjs"), "console.log(JSON.stringify(process.argv.slice(2)));");
+    assert.deepEqual(JSON.parse(cli(candidate, "project-tool-run", ["tools", "run", "echo", "--project", project, "--", "a b"])), ["a b"]);
+    assert.deepEqual(JSON.parse(cli(candidate, "mcp-list", ["mcp", "list", "--project", project])), []);
+    assert.match(cli(candidate, "retired-provider", ["provider", "help"], { expected: 1 }), /Unsupported command: provider/);
     assert.match(cli(candidate, "retired-runtime", ["runtime", "summary"], { expected: 1 }), /Unsupported command/);
   });
   // Behavioral regression for the macOS tarball install fix: the supported install command must
@@ -217,7 +226,7 @@ try {
   const host = join(workspace, "host.json");
   const original = { userSetting: "keep-user-field", mcpServers: { unknownLegacy: { command: "user-pinned", disabled: true } } };
   writeFileSync(host, JSON.stringify(original));
-  check("no implicit provider, workflow or host configuration mutation", () => {
+  check("no implicit project or host configuration mutation", () => {
     const local = join(sandbox,"local-work");mkdirSync(local);
     const work = JSON.parse(cli(candidate,"local-work",["work","--work","Package smoke"],{cwd:local}));
     assert.equal(work.completion.overall,"not_evaluated");assert.equal(work.execution.ai_dlc_execution_gate,false);
@@ -276,7 +285,7 @@ try {
   report.status = "passed";
 } catch (error) { report.status = "failed"; report.error = String(error.stack || error); process.exitCode = 1; console.error(report.error); }
 finally {
-  // Retain partial document evidence as well as failures; a failed provider
+  // Retain partial document evidence as well as failures; a failed document tool
   // subprocess must never erase what was actually generated before the error.
   for (const name of ["document.docx", "document.pdf", "diagram.png", "styled.docx"])
     if (existsSync(join(workspace, name))) cpSync(join(workspace, name), join(output, name));

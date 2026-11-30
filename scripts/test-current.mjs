@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve, join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +69,9 @@ export async function main(argv = process.argv.slice(2)) {
       || args.some(arg => typeof arg !== 'string')) throw Error(`Invalid suite configuration: ${file}`);
     return { engine, file, args, requiresPython: engine === 'python' || metadata.requiresPython === true };
   });
-  const env = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', AIDLC_EXPORT_PROJECT: '', AIDLC_EXPORT_HOST_PROVIDER: '', AIDLC_DOCX_PROJECT: '', AIDLC_DOCX_HOST_PROVIDER: '' };
+  const env = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', AIDLC_EXPORT_PROJECT: '', AIDLC_TEST_EXPORT_REVISION: '', AIDLC_DOCX_PROJECT: '', AIDLC_TEST_DOCX_REVISION: '' };
+  // Test workspaces use real paths. macOS commonly exposes its temp root through /var -> /private/var.
+  if (process.platform !== 'win32') env.TMPDIR = realpathSync(tmpdir());
   if (selected.some(suite => suite.requiresPython)) env.AIDLC_TEST_PYTHON = testPython();
   const tasks = [{ name: 'build', command: [process.execPath, '--import', 'tsx', 'scripts/build.ts', '--all'], stopOnFailure: true }];
   for (const { engine, file, args } of selected) {

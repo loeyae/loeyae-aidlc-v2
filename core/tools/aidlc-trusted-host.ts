@@ -72,7 +72,7 @@ export async function runTrustedHost(
 				else if (code !== 0)
 					reject(
 						new Error(
-							`EXPORT_PROVIDER_FAILED: ${stderr.slice(0, 1000).trim() || "host execution failed"}`,
+							`DOCUMENT_TOOL_FAILED: ${stderr.slice(0, 1000).trim() || "host execution failed"}`,
 						),
 					);
 				else resolve({ stdout, stderr });

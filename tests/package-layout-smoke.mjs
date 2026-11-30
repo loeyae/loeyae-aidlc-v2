@@ -7,7 +7,8 @@ import { createRequire } from "node:module";
 const [root] = process.argv.slice(2);
 const req = createRequire(join(root, "package.json"));
 for (const name of Object.keys(req("./package.json").dependencies)) {
-  const entry = req.resolve(name);
+  // The MCP SDK publishes its client as a subpath entry.
+  const entry = req.resolve(name === "@modelcontextprotocol/sdk" ? name + "/client/index.js" : name);
   assert(entry.startsWith(join(root, "node_modules")) || entry.startsWith(join(root, "..")), `dependency resolved outside installation: ${name}: ${entry}`);
 }
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);

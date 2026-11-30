@@ -12,26 +12,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { dispatchDocx } from "../core/tools/aidlc-docx-provider.js";
-import { addProjectProvider } from "../core/tools/aidlc-provider-cli.js";
-import { sha256FileDigest } from "../core/tools/aidlc-project-provider.js";
+import { dispatchDocx } from "../core/tools/aidlc-docx-dispatch.js";
 const root = mkdtempSync(join(tmpdir(), "docx-adversarial-")),
-	repo = join(root, "repo"),
-	project = join(root, "project");
+	project = join(root, "project"),
+	repo = join(project, ".agents/tools/docx");
 const input = join(project, "source.docx"),
 	spec = join(project, "style.json"),
 	output = join(project, "output.docx");
-const lock = join(project, ".aidlc/providers.lock.yaml");
+const manifestFile = join(repo, "tool.yaml");
 const git = (args: string[]) => {
-	const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+	const r = spawnSync("git", ["-C", project, ...args], { encoding: "utf8" });
 	assert.equal(r.status, 0, r.stderr);
 	return r.stdout.trim();
 };
 try {
 	mkdirSync(join(repo, "bin"), { recursive: true });
-	mkdirSync(join(repo, "rules"));
-	mkdirSync(join(project, ".aidlc"), { recursive: true });
 	const py = spawnSync(
 		process.env.AIDLC_TEST_PYTHON || "python3",
 		[
@@ -49,7 +44,7 @@ let text='';for await(const b of process.stdin)text+=b;const r=JSON.parse(text),
 const data=Buffer.from(r.files['input.docx'],'base64');
 if(mode==='input')fs.appendFileSync(${JSON.stringify(input)},'changed');
 if(mode==='style')fs.appendFileSync(${JSON.stringify(spec)},'changed');
-if(mode==='lock')fs.appendFileSync(${JSON.stringify(lock)},' ');
+if(mode==='manifest')fs.appendFileSync(${JSON.stringify(manifestFile)},' ');
 if(mode==='output')fs.writeFileSync(${JSON.stringify(output)},'concurrent output');
 if(mode==='output-link'){const path=await import('node:path'); const parent=path.dirname(r.recipe.output);fs.renameSync(parent,parent+'.saved');fs.mkdirSync(parent+'.redirect');fs.symlinkSync(parent+'.redirect',parent,process.platform==='win32'?'junction':'dir');}
 if(mode==='crash')process.exit(9);
@@ -60,34 +55,19 @@ if(mode==='wrong')c.binding={...r.binding,invocation:'wrong'};
 if(mode==='tamper')c.artifact.digest='sha256:'+'0'.repeat(64);
 process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect();`;
 	writeFileSync(join(repo, "bin/host.mjs"), host);
-	const manifest = {
-		schema: "aidlc.provider/v1.1",
-		provider_id: "test.docx-fixture",
-		name: "DOCX hostile test fixture",
-		version: "0.1.0",
-		kind: "command",
-		capabilities: ["document.docx-style"],
-		entrypoint: { path: "bin/host.mjs" },
-		ruleset: { id: "fixture", version: "0.1.0", catalog: "rules/catalog.json" },
-		artifacts: { lock: "provider.lock", sbom: "sbom.spdx.json" },
-		policies: { network: "none", writes: [] },
-		extensions: {
-			"aidlc.docx-style": {
-				schema: "aidlc.docx-host/v1",
-				version: "0.1.0",
-				execution: "explicit-trusted-host",
-				platforms: [`${process.platform}-${process.arch}`],
-				files: { "bin/host.mjs": sha256FileDigest(host) },
+	writeFileSync(
+		manifestFile,
+		JSON.stringify({
+			operations: {
+				"docx.fixture": {
+					description: "Document integrity test",
+					effect: "write",
+					run: { command: "node", script: "bin/host.mjs" },
+					document: { protocol: "aidlc.docx-host/v1" },
+				},
 			},
-		},
-	};
-	for (const [name, data] of Object.entries({
-		"provider.yaml": manifest,
-		"provider.lock": { lockfileVersion: 1, packages: {} },
-		"sbom.spdx.json": { spdxVersion: "SPDX-2.3" },
-		"rules/catalog.json": { rules: [] },
-	}))
-		writeFileSync(join(repo, name), JSON.stringify(data));
+		}),
+	);
 	git(["init"]);
 	git(["add", "."]);
 	git([
@@ -100,29 +80,14 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 		"fixture",
 	]);
 	const ref = git(["rev-parse", "HEAD"]);
-	writeFileSync(
-		join(project, ".aidlc/provider-git-policy.json"),
-		JSON.stringify({
-			version: 1,
-			allowed_hosts: [],
-			allowed_commits: [ref],
-			allow_file_fixtures: true,
-		}),
-	);
-	addProjectProvider(project, {
-		source: pathToFileURL(repo).href,
-		ref,
-		instance: "fixture",
-		allowFile: true,
-		trust: "allowlisted-commit",
-	});
+	const dispatch = { project, tool: "docx.fixture", revision: ref };
 	const original = readFileSync(input),
-		originalLock = readFileSync(lock),
+		originalManifest = readFileSync(manifestFile),
 		old = Buffer.from("previous valid output");
 	for (const mode of [
 		"input",
 		"style",
-		"lock",
+		"manifest",
 		"wrong",
 		"tamper",
 		"crash",
@@ -130,7 +95,7 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 		"timeout",
 	]) {
 		writeFileSync(input, original);
-		writeFileSync(lock, originalLock);
+		writeFileSync(manifestFile, originalManifest);
 		writeFileSync(spec, "{}");
 		writeFileSync(output, old);
 		const o = {
@@ -145,10 +110,10 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 			{
 				input: /DOCX_INPUT_STALE/,
 				style: /DOCX_INPUT_STALE/,
-				lock: /DOCX_PROVIDER_DRIFT/,
+				manifest: /manifest differs from trusted revision/,
 				wrong: /binding or invocation/,
 				tamper: /artifact digest/,
-				crash: /PROVIDER_FAILED/,
+				crash: /DOCUMENT_TOOL_FAILED/,
 				undeclared: /DOCX_UNDECLARED_OUTPUT/,
 				timeout: /TIMEOUT/,
 			} as Record<string, RegExp>
@@ -156,8 +121,7 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 		await assert.rejects(
 			() =>
 				dispatchDocx(o, {
-					project,
-					instance: "fixture",
+					...dispatch,
 					timeout: mode === "timeout" ? 1000 : 15000,
 				}),
 			expected,
@@ -170,7 +134,7 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 		assert(!existsSync(join(project, "output.docx.tmp")));
 	}
 	writeFileSync(input, original);
-	writeFileSync(lock, originalLock);
+	writeFileSync(manifestFile, originalManifest);
 	writeFileSync(output, old);
 	await assert.rejects(
 		() =>
@@ -183,7 +147,7 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 					force: true,
 					preset: "output",
 				},
-				{ project, instance: "fixture" },
+				dispatch,
 			),
 		/OUTPUT_STALE/,
 	);
@@ -203,7 +167,7 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 					force: true,
 					preset: "output-link",
 				},
-				{ project, instance: "fixture" },
+				dispatch,
 			),
 		/PATH_DENIED/,
 	);
@@ -228,12 +192,12 @@ process.stdout.write(JSON.stringify(c));if(process.connected)process.disconnect(
 					dryRun: false,
 					force: true,
 				},
-				{ project, instance: "fixture" },
+				dispatch,
 			),
 		/PATH_DENIED/,
 	);
 	console.log(
-		"Adversarial locked fixtures: input/style/lock drift, wrong invocation, artifact tampering, crash, undeclared output, cancellation, concurrent output and symlink rejection passed",
+		"Adversarial locked fixtures: input/style/manifest drift, wrong invocation, artifact tampering, crash, undeclared output, cancellation, concurrent output and symlink rejection passed",
 	);
 } finally {
 	rmSync(root, { recursive: true, force: true });

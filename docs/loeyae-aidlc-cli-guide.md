@@ -8,7 +8,9 @@ CLI 提供可选只读上下文、方法查询、完成视图、安装和独立�
 | rules catalog / select / load / adapter | 按仓库与路径选择规则，只读查询/单份正文/宿主入口片段，见[项目规范协议](../core/knowledge/protocols/project-rules.md) |
 | methods / methods read <id> | 查看目录 / 仅打开指定方法 |
 | assess --input <相对JSON路径> | 读取已有结果，生成完成结论；不执行命令或写入状态 |
-| provider help / inspect <实例> | 显式来源管理 / 只读核对锁定入口声明；不执行工具或授予权限 |
+| tools list / show / run | 自动发现项目操作，按 ID 执行脚本或 MCP |
+| mcp list / inspect / call / read | 从项目声明建立连接，枚举能力、调用工具或读取资源 |
+| references catalog / load | 按固定 Git 提交查询 Skill 的知识章节和适用范围 |
 | docx --help / export --help | 独立文档操作及其必要权限和产物校验 |
 | install / uninstall --harness <宿主> | 保护所有权的安装/卸载；--list 查看宿主 |
 | build --all | 从单一入口和规则源重建十个宿主 |
