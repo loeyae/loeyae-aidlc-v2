@@ -23,7 +23,7 @@ for (let i = 2; i < process.argv.length; i++) {
 assert(!options["--previous-legacy-peer-deps"] || options["--previous-ref"], "previous peer workaround requires --previous-ref");
 const output = resolve(options["--output"] || mkdtempSync(join(tmpdir(), "aidlc-package-evidence-")));
 mkdirSync(output, { recursive: true });
-const sandbox = mkdtempSync(join(tmpdir(), "aidlc package 中文 "));
+const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "aidlc package 中文 ")));
 // This must not be nested below the checkout, where Node could find source dependencies.
 assert(!realpathSync(sandbox).startsWith(realpathSync(repo)), "temporary package root must be outside the source checkout");
 const home = join(sandbox, "home"), workspace = join(sandbox, "project 中文 with spaces"), fakebin = join(sandbox, "host-stubs");
