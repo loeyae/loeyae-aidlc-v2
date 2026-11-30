@@ -2,14 +2,10 @@
 
 ## 5.0.13 — 2026-11-30
 
-- 在 `v5.0.12` 标签之后，将 AIDLC 包、依赖锁和宿主插件清单同步升级至 5.0.13。
-
-## 5.0.12 — 2026-11-30
-
 - 移除 Provider 运行时、实例管理命令及文档命令的旧入口。项目工具和工作流共用现有选择器，Skill 参考资料按 Git 提交和章节摘要读取。
 - AIDLC 直接发现项目 MCP 配置，支持列举和调用服务工具、读取资源。文档导出与 DOCX 操作通过显式选择的项目工具和可信提交运行。迁移步骤见[项目能力迁移](docs/project-assets-migration.md)。
 
-此前于 2026-11-26 实现的变更
+## 5.0.12 — 2026-11-26
 
 - Make pinned Provider discovery and host materialization explicit, retaining native execution and the original package integrity boundary.
 - Preserve external-operation query identifiers when issuing authorized writes and verify that recovered success belongs to the original request and input version.
