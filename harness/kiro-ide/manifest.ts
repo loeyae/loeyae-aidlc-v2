@@ -3,8 +3,7 @@
  *
  * Kiro IDE and Kiro CLI discover the same global Skill layout:
  *   - SKILL.md as entry point
- *   - stages/ and knowledge/ loaded progressively by the Skill
- *   - hooks/ retained as the source for explicit project Hook installation
+ *   - tools/, knowledge/ and skills/ are available on demand
  */
 
 import type { HarnessManifest } from "../../scripts/manifest-types.ts";

@@ -41,7 +41,11 @@ for (const name of harnesses) {
   assert.deepEqual(walk(dist).sort(), [...expected].sort(), `unexpected packaged ${name} files`);
 }
 const methods=JSON.parse(readFileSync(join(root,"core/knowledge/methods.json"),"utf8"));
-assert.equal(methods.length,22);
+const skillDirectories = readdirSync(join(root, "core/skills"), { withFileTypes: true })
+  .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+assert.deepEqual(methods.map(method => method.id).sort(), skillDirectories);
 assert(methods.some(method=>method.id==='aidlc-acceptance-validation'));
+assert(methods.some(method => method.id === "aidlc-capability-optimization"
+  && method.path === "skills/aidlc-capability-optimization/SKILL.md"));
 for(const p of walk(join(root,"core"))) assert(!/aidlc-orchestrate|stage-graph|aidlc-autonomy|legacy-skills/.test(p),`retired runtime in package: ${p}`);
 console.log(`PASS installed distribution parity: ${harnesses.length} harnesses, ${count} files; ${methods.length} current methods`);

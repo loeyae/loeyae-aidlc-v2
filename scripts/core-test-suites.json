@@ -8,6 +8,10 @@
     "tests/test_scoped_query.mjs"
   ],
   [
+    "node",
+    "tests/test_capability_optimization.mjs"
+  ],
+  [
     "tsx",
     "tests/test_project_rules.ts"
   ],

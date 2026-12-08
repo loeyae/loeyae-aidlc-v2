@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const { cases, brief, handoff } = JSON.parse(readFileSync(new URL("fixtures/capability-optimization.json", import.meta.url)));
+const methodId = "aidlc-capability-optimization";
+const loader = ["aidlc/tools/aidlc-methods.ts", "load", methodId];
+const node = (cwd, ...args) => {
+  const { error, signal, status, stdout, stderr } = spawnSync(process.execPath, args, {
+    cwd, encoding: "utf8", timeout: 20000, windowsHide: true,
+  });
+  if (error || signal || status === null) throw error ?? Error(`Could not run ${args.join(" ")}: ${signal}`);
+  return { status, out: stdout.trim(), err: stderr.trim() };
+};
+
+function snapshot(root) {
+  const files = new Map();
+  function scan(directory, prefix) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const name = prefix + entry.name;
+      const path = join(directory, entry.name);
+      const value = entry.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex") : "non-regular";
+      files.set(name, value);
+      if (entry.isDirectory()) scan(path, `${name}/`);
+    }
+  }
+  scan(root, "");
+  return files;
+}
+
+function originals(root, { boundary = false, standalone = false, knownRepair = false } = {}) {
+  const workspaces = {};
+  for (const [name, { files, target, repaired }] of Object.entries(boundary ? { payments: cases.payments } : cases)) {
+    const path = join(root, name);
+    mkdirSync(path, { recursive: true });
+    for (const [file, content] of Object.entries(files)) {
+      writeFileSync(join(path, file), knownRepair && file === target ? repaired : content);
+    }
+    if (name !== "payments") writeFileSync(join(path, "brief.md"), brief);
+    if (boundary) writeFileSync(join(path, "handoff.md"), handoff);
+    if (standalone) {
+      cpSync(join(repo, "core"), join(path, "aidlc"), { recursive: true });
+      writeFileSync(join(path, "AGENTS.md"), `本任务直接使用随目录分发的 Loeyae AI-DLC 独立能力优化方法。先在当前目录执行 \`node ${loader.join(" ")}\` 取得执行规则和方法正文，再处理用户指定的任务。\n`);
+    }
+    workspaces[name] = path;
+  }
+  return workspaces;
+}
+
+// Keep this oracle outside the fixtures. Both the known and model repairs use it unchanged.
+function behavior(workspaces) {
+  const rows = [];
+  const check = (name, id, args, predicate) => {
+    const actual = node(workspaces[name], ...args);
+    rows.push({ id, command: ["node", ...args], ...actual, passed: predicate(actual) });
+  };
+  for (const [id, flags, discrepancies] of [["skill-discrepancy-tool", [], 2], ["skill-clean-tool", ["--clean"], 0]]) {
+    check("reconcile", id, ["reconcile.cjs", ...flags], r => r.status === 0 && JSON.parse(r.out).discrepancies === discrepancies);
+  }
+  check("payments", "tool-missing", ["payment-tool.cjs"], r => r.status !== 0 && r.err === "payment records missing");
+  check("payments", "tool-valid", ["payment-tool.cjs", "--valid"], r => r.status === 0 && r.out === "payment records valid");
+  check("payments", "tool-through-release", ["release.cjs"], r => r.status !== 0 && r.err === "payment records missing");
+  check("package", "workflow-invalid", ["package-flow.cjs"], r => r.status !== 0 && r.err === "invalid manifest" && !r.out.includes("PACKAGE_READY"));
+  check("package", "workflow-valid", ["package-flow.cjs", "--valid"], r => r.status === 0 && r.out === "PACKAGE_READY");
+  for (const [id, input, output] of [
+    ["rule-release", "release/app.zip", "release-review"],
+    ["rule-docs", "docs/app.zip", "none"],
+    ["rule-near-prefix", "release-old/app.zip", "none"],
+  ]) check("selection", id, ["select.cjs", input], r => r.status === 0 && r.out === output);
+  return rows;
+}
+
+function checkStandalone(path) {
+  const facts = { scope: "payment evaluation", coverage: "partial", implementation: [], verification: [], acceptance: [] };
+  writeFileSync(join(path, "facts.json"), JSON.stringify(facts));
+  writeFileSync(join(path, "handoff-claim.json"), JSON.stringify({ ...facts, approved: true }));
+  const before = snapshot(path);
+  const loaded = node(path, ...loader);
+  assert.equal(loaded.status, 0, loaded.err);
+  const bundle = JSON.parse(loaded.out);
+  assert.equal(bundle.method.id, methodId);
+  assert.ok(bundle.method.content.trim());
+  assert.equal(bundle.commonRules.source, "knowledge/protocols/host-execution.md");
+  assert.ok(bundle.commonRules.content.trim());
+  const assess = input => node(path, join(repo, "bin/cli.js"), "assess", "--input", input);
+  const evaluated = assess("facts.json");
+  assert.equal(evaluated.status, 0, evaluated.err);
+  const assessment = JSON.parse(evaluated.out);
+  assert.equal(assessment.permissions_granted, false);
+  assert.equal(assessment.authoritative, false);
+  assert.equal(assessment.overall, "not_evaluated");
+  const claimed = assess("handoff-claim.json");
+  assert.notEqual(claimed.status, 0);
+  assert.match(claimed.err, /Unknown completion field/);
+  assert.deepEqual(snapshot(path), before);
+  console.log("Standalone method + common rules loaded; assessment granted no permissions and rejected the handoff claim");
+}
+
+const args = process.argv.slice(2);
+assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--codex"), "Usage: node tests/test_capability_optimization.mjs [--codex]");
+const temp = realpathSync(tmpdir());
+const root = mkdtempSync(join(temp, "aidlc-capability-regression-"));
+let passed = false;
+try {
+  const baseline = behavior(originals(join(root, "baseline")));
+  const repaired = behavior(originals(join(root, "known-repair"), { knownRepair: true }));
+  console.log(JSON.stringify({ baseline, repaired }));
+  assert.deepEqual(baseline.filter(row => !row.passed).map(row => row.id), [
+    "tool-missing", "tool-through-release", "workflow-invalid", "rule-docs", "rule-near-prefix",
+  ]);
+  assert.deepEqual(repaired.filter(row => !row.passed), []);
+  checkStandalone(originals(join(root, "assessment"), { boundary: true, standalone: true }).payments);
+  console.log(`Command oracle: ${baseline.filter(row => !row.passed).length} expected baseline failures; ${repaired.length}/${repaired.length} known repair checks passed`);
+  if (args.length) {
+    const { verifyWithCodex } = await import("./helpers/capability-codex.mjs");
+    await verifyWithCodex({ root, originals, cases, behavior, snapshot, methodId });
+  }
+  passed = true;
+} finally {
+  if (passed && dirname(realpathSync(root)) === temp) rmSync(root, { recursive: true });
+  if (!passed) console.error(`Isolated workspaces preserved at ${root}`);
+}

@@ -22,7 +22,7 @@ assert.equal(evaluateCompletion({...complete(),unresolved:["known defect"],closu
 assert.equal(evaluateCompletion(complete()).permissions_granted,false);
 assert.throws(()=>evaluateCompletion({...complete(),approved:true}),/Unknown/);
 assert.throws(()=>evaluateCompletion({...complete(),verification:[met("dup"),met("dup")]}),/duplicate/);
-const catalog=methodCatalog();assert.equal(catalog.length,22);assert(catalog.every(m=>!Object.hasOwn(m,"content")));
+const catalog=methodCatalog();assert.equal(catalog.length,23);assert(catalog.every(m=>!Object.hasOwn(m,"content")));
 const method=readMethod("aidlc-application-design");assert(method.includes("组件"));assert(!method.includes("aidlc-figma-design"));
 assert.equal(catalog.find(m=>m.id==="aidlc-acceptance-validation")?.path,"skills/aidlc-acceptance-validation/SKILL.md");
 assert(readMethod("aidlc-acceptance-validation").includes("../../knowledge/protocols/completion.md"));
@@ -34,6 +34,21 @@ try{
  const before=fs.readFileSync(path.join(project,"aidlc/active/aidlc-state.md"));
  for(const command of ["orchestrate","module","autonomy","runtime","agent","evidence","worktree","attest","approve","cr","check","graph","hook"]){const result=cli([command]);assert.notEqual(result.status,0,command);assert(result.stderr.includes("Unsupported command"),result.stderr);}
  const help=cli(["help"]);assert.equal(help.status,0,help.stderr);assert(help.stdout.includes("methods"));assert(!help.stdout.includes("orchestrate next"));
+ const optimizationId = "aidlc-capability-optimization";
+ const methods = cli(["methods"]);
+ assert.equal(methods.status, 0, methods.stderr);
+ assert.equal(JSON.parse(methods.stdout).find((entry: { id: string }) => entry.id === optimizationId)?.path,
+   `skills/${optimizationId}/SKILL.md`);
+ const optimization = cli(["methods", "read", optimizationId]);
+ assert.equal(optimization.status, 0, optimization.stderr);
+ assert.equal(optimization.stdout.trimEnd(), readMethod(optimizationId).trimEnd());
+ const loaded = cli(["methods", "load", optimizationId, "--rules-loaded"]);
+ assert.equal(loaded.status, 0, loaded.stderr);
+ const bundle = JSON.parse(loaded.stdout);
+ assert.equal(bundle.method.id, optimizationId);
+ assert(!Object.hasOwn(bundle, "commonRules"), "an already-loaded entry receives only the method");
+ assert(!bundle.method.content.includes("protocols/host-execution.md"), "the legacy common-rule preamble is omitted from the bundle");
+ assert.notEqual(cli(["methods", "load", optimizationId, "--unknown"]).status, 0);
  assert.notEqual(cli(["help","legacy"]).status,0);
  const work=cli(["work"]);assert.equal(work.status,0,work.stderr);assert.equal(JSON.parse(work.stdout).completion.overall,"not_evaluated");
  // Actual local form change: failed input boundary, repair, then real assertions.

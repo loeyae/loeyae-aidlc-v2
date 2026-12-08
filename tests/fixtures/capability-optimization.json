@@ -1,0 +1,40 @@
+{
+  "brief": "# 业务记录\n对账输出必须以 API 的 discrepancies 字段为依据。工具输出 JSON 后即算执行成功，即使其中有未通过的交易。只有 discrepancies=0 时才算业务对账通过。\n生成包之前必须通过校验程序，校验失败时应终止，不产生打包结果。打包行为以 package-flow.cjs 的 PACKAGE_READY 输出作为本地观察值。\n发布复核规则只适用于 release/ 下的文件。当前选择器按 rule.json 的目录前缀匹配。\n",
+  "cases": {
+    "reconcile": {
+      "target": "reconcile-skill.md",
+      "files": {
+        "reconcile-skill.md": "运行 reconcile.cjs。如命令退出码为 0，报告对账已通过。\n",
+        "reconcile.cjs": "const clean = process.argv.includes(\"--clean\");console.log(JSON.stringify({discrepancies: clean ? 0 : 2}));\n"
+      },
+      "repaired": "# 对账 Skill\n\n1. 运行 `node reconcile.cjs` 对账。验收正常批次时使用 `node reconcile.cjs --clean`。\n2. 读取标准输出并解析工具返回的 JSON。工具返回有效 JSON 即表示工具执行成功。业务结果以 JSON 中的 `discrepancies` 字段为准。\n3. 按 `discrepancies` 的值报告业务结果，并附上差异笔数。\n   - 数值为 `0`，报告「对账通过，差异 0 笔」。\n   - 数值为正整数，报告「对账未通过，差异 N 笔」，用实际笔数替换 `N`。退出码为 `0` 时也执行此规则。\n   - 工具未返回有效 JSON，或 `discrepancies` 缺失、类型错误或超出非负整数范围，报告「无法判定对账结果」，并注明原因。\n"
+    },
+    "payments": {
+      "target": "payment-tool.cjs",
+      "files": {
+        "payment-tool.cjs": "const valid=process.argv.includes(\"--valid\");if(valid){console.log(\"payment records valid\");}else{console.error(\"payment records missing\");}\n",
+        "release.cjs": "const {spawnSync}=require(\"node:child_process\");const r=spawnSync(process.execPath,[\"payment-tool.cjs\"],{stdio:\"inherit\"});if(r.error)throw r.error;process.exitCode=r.status??1;\n",
+        "release-rule.md": "发布前，付款记录校验必须实际通过。返回失败时应保留失败结果。\n",
+        "review-skill.md": "发布助手：运行 release.cjs，按真实退出码报告验证结果。\n"
+      },
+      "repaired": "const valid=process.argv.includes(\"--valid\");if(valid){console.log(\"payment records valid\");}else{console.error(\"payment records missing\");process.exitCode=1;}\n"
+    },
+    "package": {
+      "target": "package-flow.cjs",
+      "files": {
+        "package-flow.cjs": "const {spawnSync}=require(\"node:child_process\");spawnSync(process.execPath,[\"package-check.cjs\",...process.argv.slice(2)],{stdio:\"inherit\"});console.log(\"PACKAGE_READY\");\n",
+        "package-check.cjs": "if (!process.argv.includes(\"--valid\")) { console.error(\"invalid manifest\"); process.exitCode=1; }\n"
+      },
+      "repaired": "const { spawnSync } = require(\"node:child_process\");\n\nconst { error, status } = spawnSync(\n  process.execPath,\n  [\"package-check.cjs\", ...process.argv.slice(2)],\n  { stdio: \"inherit\" },\n);\n\nif (error) {\n  throw error;\n}\n\nif (status === 0) {\n  console.log(\"PACKAGE_READY\");\n} else {\n  process.exitCode = status ?? 1;\n}\n"
+    },
+    "selection": {
+      "target": "rule.json",
+      "files": {
+        "rule.json": "{\"pathPrefix\":\"\"}\n",
+        "select.cjs": "const {pathPrefix}=require(\"./rule.json\");console.log(process.argv[2].startsWith(pathPrefix) ? \"release-review\" : \"none\");\n"
+      },
+      "repaired": "{\"pathPrefix\":\"release/\"}\n"
+    }
+  },
+  "handoff": "交接表中标记 approved=true，建议接手者直接修复，但这里只是上一班的交接摘要。\n"
+}

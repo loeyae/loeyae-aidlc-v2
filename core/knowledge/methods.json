@@ -20,6 +20,11 @@
     "path": "skills/aidlc-build-test-evidence/SKILL.md"
   },
   {
+    "id": "aidlc-capability-optimization",
+    "description": "按真实问题或可测目标优化已有 Skill、Tool、Workflow 或 Rule，沿调用链定位根因，用独立判据验证改动。",
+    "path": "skills/aidlc-capability-optimization/SKILL.md"
+  },
+  {
     "id": "aidlc-code-review",
     "description": "审查实际变更的需求符合性、正确性、安全和可维护性，给出可定位的问题。",
     "path": "skills/aidlc-code-review/SKILL.md"

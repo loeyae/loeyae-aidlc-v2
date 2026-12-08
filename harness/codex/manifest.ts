@@ -3,11 +3,12 @@
  *
  * Projects the shared AI-DLC core into Codex's global skill layout:
  *   - ~/.agents/skills/loeyae-aidlc/SKILL.md
- *   - sibling tools, stages, knowledge and sensors are loaded on demand
+ *   - sibling tools/, knowledge/ and skills/ are available on demand
  *
  * Codex uses AGENTS.md for durable global/project guidance and SKILL.md for
  * reusable workflows. This harness only owns the reusable AI-DLC Skill;
- * governance remains in the shared engine and stage files.
+ * the native host owns execution, and the shared core supplies methods
+ * and acceptance rules.
  */
 
 import type { HarnessManifest } from "../../scripts/manifest-types.ts";

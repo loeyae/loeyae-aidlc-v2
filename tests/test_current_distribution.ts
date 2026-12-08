@@ -9,6 +9,52 @@ const sourceEntry=fs.readFileSync("core/ENTRY.md","utf8");
 const sourceRules=fs.readFileSync("core/knowledge/protocols/host-execution.md","utf8").trim().replace(/^# /gm,"## ");
 const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(link,target:string)=>/^(?:[a-z][a-z\d+.-]*:|#)/i.test(target)?link:`](${path.resolve(from,target)})`);
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
+
+function checkPortableLoading(base: string) {
+ const run = (tool: string, args: string[]) => spawnSync(process.execPath, [path.join(base, "tools", tool), ...args],
+   { cwd: root, encoding: "utf8", windowsHide: true });
+ const get = (tool: string, args: string[]) => {
+  const result = run(tool, args);
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+ };
+
+ // Entry-loaded cart acceptance and standalone review are the two observed regressions.
+ const warm = get("aidlc-methods.ts", ["load", "aidlc-acceptance-validation", "--rules-loaded"]);
+ assert.deepEqual(Object.keys(warm), ["method"]);
+ assert.equal(warm.method.source, "skills/aidlc-acceptance-validation/SKILL.md");
+ assert(!warm.method.content.includes("host-execution.md"));
+
+ const cold = get("aidlc-methods.ts", ["load", "aidlc-code-review"]);
+ const rulesFile = "knowledge/protocols/host-execution.md";
+ assert.deepEqual(cold.commonRules, { source: rulesFile, content: fs.readFileSync(path.join(base, rulesFile), "utf8") });
+ assert(!cold.method.content.includes("host-execution.md"));
+ assert(!cold.method.content.includes("aidlc:standalone"));
+ assert.deepEqual(get("aidlc-methods.ts", ["load", "aidlc-code-review", "--rules-loaded"]).method, cold.method);
+
+ const review = "检查标准与行为评估";
+ const impact = "沿既有验收引用查全影响";
+ const selected = get("aidlc-query.mjs", ["protocol", "verification.md", review, impact, review]);
+ assert.equal(selected.file, "knowledge/protocols/verification.md");
+ assert.deepEqual(selected.sections.map((section: { title: string }) => section.title), [review, impact]);
+ assert(selected.sections[0].content.startsWith(`## ${review}\n`));
+ assert(!selected.sections[0].content.includes(`## ${impact}`));
+ assert(!selected.sections.some((section: { content: string }) => section.content.includes("## UI 视觉与状态核验")));
+ const regression = get("aidlc-query.mjs", ["protocol", "verification.md",
+   "先短回归再集中核验", "#先短回归再集中核验", "先短回归，再集中核验", review, impact]);
+ assert.deepEqual(regression.sections.map((section: { title: string }) => section.title),
+   ["先短回归，再集中核验", review, impact]);
+ assert(!regression.sections[0].content.includes("## 按实际影响验证"));
+ for (const args of [
+  ["verification.md"], ["verification.md", "70"], ["verification.md", "missing section"],
+  ["../verification.md", review], ["host-execution.md", "AIDLC 执行规则"],
+ ]) {
+  const invalid = run("aidlc-query.mjs", ["protocol", ...args]);
+  assert.notEqual(invalid.status, 0, args.join(" "));
+  assert.equal(invalid.stdout, "");
+ }
+}
+
 if(fs.existsSync(path.join(root,".git"))){
  const tracked=spawnSync("git",["ls-files","--","dist"],{cwd:root,encoding:"utf8",windowsHide:true});
  assert.equal(tracked.status,0,tracked.stderr);assert.equal(tracked.stdout.trim(),"","generated host copies must not be tracked in Git");
@@ -17,6 +63,7 @@ let files=0;
 for(const name of fs.readdirSync("harness")){
  const manifest=(await import(pathToFileURL(path.join(root,"harness",name,"manifest.ts")).href)).default;
  const output=path.join(root,"dist",name),base=path.join(output,manifest.harnessDir),entry=path.join(output,manifest.skillEntryPath);
+ if (name === "codex") checkPortableLoading(base);
  const prefix=path.relative(path.dirname(entry),base).replaceAll("\\","/");
  const parts=sourceEntry.replaceAll("{{root}}",prefix?prefix+"/":"").split("{{execution}}");assert.equal(parts.length,2);
  const rendered=fs.readFileSync(entry,"utf8");assert(rendered.startsWith(parts[0])&&rendered.endsWith(parts[1]));

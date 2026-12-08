@@ -1,7 +1,7 @@
 import type { HarnessManifest } from "../../scripts/manifest-types.ts";
 
 // DeepSeek Harness discovers directory bundles directly under .dsh/skills.
-// Keep stage tools and subordinate skills inside the bundle for on-demand reads.
+// Keep tools, knowledge and subordinate skills in the bundle for on-demand use.
 const manifest: HarnessManifest = {
   name: "deepseek",
   harnessDir: ".",

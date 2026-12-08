@@ -4,8 +4,10 @@
 
 先查现有材料与实现，区分当前事实和期望行为。将剩余问题按依赖排序，每轮只问前提已明确的问题，优先影响当前工作的少量选择；给出建议、理由和取舍，允许用户选择其他答案。可查事实自行调查，可逆实现细节及用户已授权自主选择的事项按约束处理；其余重大业务或架构选择由用户回答，授权适用性见[授权规则](permissions.md)。
 
+长讨论、多方口径或续作记录出现会改变实施或验收的实质歧义时，先查原始约定。查清歧义后，在下一条进度更新中用自己的话说明当前理解的目标、适用约束、可观察的验收结果和待定事项。发出更新后继续查证可查事实和推进已授权的独立工作，只有仍需用户决定的部分等待答复。目标和验收明确的任务直接推进。
+
 收到答复后更新问题及依赖，用具体失败、边界或术语冲突检验理解；尚未回答的前提留到后续轮次。沿用有效决定，只在新证据或范围变化使其失效时重问。未答复、推荐选项和等待超时均不代表用户同意；独立工作继续。
 
 将决定与验收例子补入原 PRD、设计或 STORY/AC，保留未决项及其影响。当前工作所需的关键规则与验收明确后继续实施；用户明确要求深度推敲时再扩展分支，不另建访谈台账或统一确认门槛。
 
-方法借鉴 [mattpocock/skills 的 grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md)，按 AI-DLC 的范围、授权和资料复用规则改写。
+方法参考 [mattpocock/skills 的 grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) 与 [pstack 的 in-your-own-words](https://github.com/cursor/plugins/blob/main/pstack/skills/in-your-own-words/SKILL.md)。

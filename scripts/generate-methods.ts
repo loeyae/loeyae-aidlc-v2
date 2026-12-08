@@ -13,6 +13,6 @@ export function generateMethods(root: string) {
     return { id, description: data.description, path: `skills/${id}/SKILL.md` };
   });
   writeFileSync(resolve(root, "core/knowledge/methods.json"), JSON.stringify(methods, null, 2) + "\n");
-  writeFileSync(resolve(root, "core/knowledge/methods.md"), "# 方法目录\n\n由技能元信息生成；只选择当前问题需要的方法，不按顺序执行或批量加载。质量、权限和完成边界见[执行规则](protocols/host-execution.md)。\n\n"
+  writeFileSync(resolve(root, "core/knowledge/methods.md"), "# 方法目录\n\n由技能元信息生成；只选择当前问题需要的方法，不按顺序执行或批量加载。质量、权限和完成边界沿用本会话已加载的共用规则。独立调用时，按所选方法入口补读必需规则。\n\n"
     + methods.map(m => `- [${m.id}](../${m.path})：${m.description}`).join("\n") + "\n");
 }

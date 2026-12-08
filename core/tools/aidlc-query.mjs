@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const ids = text => [...new Set(text.match(/\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/g) ?? [])];
 const maxJsonStringLength = 1000;
+const distribution = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shape = value => Array.isArray(value)
   ? { type: "array", length: value.length, itemTypes: [...new Set(value.map(v => v === null ? "null" : Array.isArray(v) ? "array" : typeof v))], itemKeys: [...new Set(value.flatMap(v => v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : []))] }
   : value && typeof value === "object" ? { type: "object", keys: Object.keys(value) }
@@ -101,6 +102,22 @@ function headingRange(lines, outline, selector) {
   return { ...selected, end: (outline.find(h => h.line > selected.line && h.level <= selected.level)?.line ?? lines.length + 1) - 1 };
 }
 
+function selectSection(lines, outline, selector, records = []) {
+  const number = /^\d+$/.test(selector) ? Number(selector) : null;
+  if (number !== null && (number < 1 || number > lines.length)) throw Error("Line outside the selected file.");
+  const record = number !== null && records.find(r => r.line <= number && r.end >= number);
+  if (record) return { id: record.id, start: record.line, end: record.end, content: lines.slice(record.line - 1, record.end).join("\n"), meaning: "Complete selected structured record, including its own metadata." };
+  const selected = headingRange(lines, outline, selector), end = selected.end + 1;
+  const children = outline.filter(h => h.line > selected.line && h.line < end);
+  const contentEnd = children[0]?.line ?? end;
+  return {
+    start: selected.line, end: end - 1, contentEnd: contentEnd - 1,
+    content: lines.slice(selected.line - 1, contentEnd - 1).join("\n"),
+    subsections: children.filter(h => h.level === Math.min(...children.map(h => h.level))),
+    meaning: children.length ? "Opening text and direct subsections only; select a subsection to read its body." : "Complete selected leaf section.",
+  };
+}
+
 // Reuse supplied cases results; do not reread case files or fabricate a located set.
 export function reconcile(project, file, selector, results) {
   if (!selector || !Array.isArray(results) || !results.length) throw Error("reconcile requires a record section and nonempty cases query results.");
@@ -185,18 +202,7 @@ export function query(project, [mode, file, ...args]) {
   if (mode === "section") {
     if (args.length > 1) throw Error("Select one exact heading or line number.");
     if (!args.length) return { ...base, headings: outline.filter(h => h.level === Math.min(...outline.map(h => h.level))) };
-    const number = /^\d+$/.test(args[0]) ? Number(args[0]) : null;
-    if (number !== null && (number < 1 || number > lines.length)) throw Error("Line outside the selected file.");
-    const record = number !== null && parsed.records.find(r => r.line <= number && r.end >= number);
-    if (record) return { ...base, id: record.id, start: record.line, end: record.end, content: lines.slice(record.line - 1, record.end).join("\n"), meaning: "Complete selected structured record, including its own metadata." };
-    const selected = headingRange(lines, outline, args[0]), end = selected.end + 1;
-    const children = outline.filter(h => h.line > selected.line && h.line < end);
-    const contentEnd = children[0]?.line ?? end;
-    return { ...base, start: selected.line, end: end - 1, contentEnd: contentEnd - 1,
-      content: lines.slice(selected.line - 1, contentEnd - 1).join("\n"),
-      subsections: children.filter(h => h.level === Math.min(...children.map(h => h.level))),
-      meaning: children.length ? "Opening text and direct subsections only; select a subsection to read its body." : "Complete selected leaf section.",
-    };
+    return { ...base, ...selectSection(lines, outline, args[0], parsed.records) };
   }
   if (mode === "json") {
     const value = JSON.parse(input.text);
@@ -217,6 +223,25 @@ export function query(project, [mode, file, ...args]) {
   return { ...base, ...cases(lines, args, parsed) };
 }
 
+function protocolSections(filename, titles) {
+  if (!/^[a-z][a-z0-9-]*\.md$/.test(filename ?? "") || filename === "host-execution.md"
+      || !titles.length || titles.some(title => !title.trim() || /^\d+$/.test(title))) {
+    throw Error("protocol <protocol-file.md> <heading or Markdown anchor> [...]; use methods load for common rules.");
+  }
+  const file = `knowledge/protocols/${filename}`;
+  const input = source(distribution, file);
+  if (input.file !== file) throw Error("Select a protocol at its declared distribution path.");
+  const lines = input.text.split("\n"), outline = headings(lines);
+  const selected = titles.map(selector => {
+    if (outline.some(heading => heading.title === selector)) return selector;
+    const anchor = selector.replace(/^#/, "");
+    const matches = outline.filter(({ title }) => title.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu, "").replace(/\s/g, "-") === anchor);
+    if (matches.length !== 1) throw Error(`Protocol heading missing or ambiguous: ${selector}. Available headings: ${outline.map(h => h.title).join(" | ")}`);
+    return matches[0].title;
+  });
+  return { file, sections: [...new Set(selected)].map(title => ({ title, ...selectSection(lines, outline, title) })) };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [mode, file, selector, ...extra] = process.argv.slice(2);
@@ -227,6 +252,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       let values;
       try { values = JSON.parse(text); } catch { values = text.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l)); }
       console.log(JSON.stringify(reconcile(process.cwd(), file, selector, Array.isArray(values) ? values : [values])));
+    } else if (mode === "protocol") {
+      console.log(JSON.stringify(protocolSections(file, process.argv.slice(4))));
     } else console.log(JSON.stringify(query(process.cwd(), process.argv.slice(2))));
   }
   catch (error) { console.error(error.message); process.exitCode = 1; }

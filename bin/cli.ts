@@ -1227,7 +1227,7 @@ function help(): void {
   console.log(`loeyae-aidlc v${PKG.version} — goal-directed host execution
 
   work [--work <goal>] [--paths <JSON array>]  Optional read-only context
-  methods [read <id>]                        Catalog first; read one method
+  methods [read <id> | load <id> [--rules-loaded]]   Read a raw method or load its execution context
   assess --input <relative-file.json>        Derive completion from supplied facts
   rules --help                              Scoped project rules and host entry fragments
   tools list|show|run                         Discover and run project operations
