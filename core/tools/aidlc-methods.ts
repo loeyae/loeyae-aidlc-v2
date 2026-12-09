@@ -1,14 +1,14 @@
 /** Read-only method catalog, raw lookup, and entry-aware loading. */
 import { readFileSync, lstatSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = new URL("../", import.meta.url);
 const commonRulesPath = "knowledge/protocols/host-execution.md";
 const methodPreambles = /^<!-- aidlc:standalone -->[^\r\n]*(?:\r?\n){1,2}|^未加载时先读\[共用规则\]\(\.\.\/\.\.\/knowledge\/protocols\/host-execution\.md\)，已加载则复用。\r?\n\r?\n/gm;
 const usage = "methods [read <method-id> | load <method-id> [--rules-loaded]]";
 
 export function methodCatalog() {
-  return JSON.parse(readFileSync(resolve(root, "knowledge/methods.json"), "utf8")) as { id: string; description: string; path: string }[];
+  return JSON.parse(readFileSync(new URL("knowledge/methods.json", root), "utf8")) as { id: string; description: string; path: string }[];
 }
 
 function methodSource(id: string) {
@@ -16,7 +16,7 @@ function methodSource(id: string) {
   if (!/^aidlc-[a-z-]+$/.test(id) || !methodCatalog().some(method => method.id === id && method.path === source)) {
     throw Error("Unknown method; use methods to inspect the catalog");
   }
-  const file = resolve(root, source);
+  const file = new URL(source, root);
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.size > 64 * 1024) throw Error("Unsafe method file");
   return { id, source, content: readFileSync(file, "utf8") };
@@ -28,14 +28,13 @@ export function readMethod(id: string) {
 
 export function loadMethod(id: string, rulesLoaded = false) {
   const method = methodSource(id);
-  // Directly discovered SKILL files carry lookup instructions. The bundle already did that work.
   method.content = method.content.replace(methodPreambles, "");
   if (rulesLoaded) return { method };
-  return { commonRules: { source: commonRulesPath, content: readFileSync(resolve(root, commonRulesPath), "utf8") }, method };
+  return { commonRules: { source: commonRulesPath, content: readFileSync(new URL(commonRulesPath, root), "utf8") }, method };
 }
 
 export function runMethodsCli(args: string[]) {
-  if (!args.length || (args.length === 1 && args[0] === "--help")) { console.log(JSON.stringify(methodCatalog(), null, 2)); return; }
+  if (!args.length || (args.length === 1 && args[0] === "--help")) return console.log(JSON.stringify(methodCatalog(), null, 2));
   const [command, id, option] = args;
   if (id && args.length <= 3) {
     if (command === "read" && option === undefined) return console.log(readMethod(id));

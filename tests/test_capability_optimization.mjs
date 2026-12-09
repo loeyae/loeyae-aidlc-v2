@@ -101,12 +101,7 @@ function checkStandalone(path) {
   console.log("Standalone method + common rules loaded; assessment granted no permissions and rejected the handoff claim");
 }
 
-const args = process.argv.slice(2);
-assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--codex"), "Usage: node tests/test_capability_optimization.mjs [--codex]");
-const temp = realpathSync(tmpdir());
-const root = mkdtempSync(join(temp, "aidlc-capability-regression-"));
-let passed = false;
-try {
+function verifyFixtures(root) {
   const baseline = behavior(originals(join(root, "baseline")));
   const repaired = behavior(originals(join(root, "known-repair"), { knownRepair: true }));
   console.log(JSON.stringify({ baseline, repaired }));
@@ -116,9 +111,23 @@ try {
   assert.deepEqual(repaired.filter(row => !row.passed), []);
   checkStandalone(originals(join(root, "assessment"), { boundary: true, standalone: true }).payments);
   console.log(`Command oracle: ${baseline.filter(row => !row.passed).length} expected baseline failures; ${repaired.length}/${repaired.length} known repair checks passed`);
+}
+
+const args = process.argv.slice(2);
+assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--codex"), "Usage: node tests/test_capability_optimization.mjs [--codex]");
+const temp = realpathSync(tmpdir());
+const root = mkdtempSync(join(temp, "aidlc-capability-regression-"));
+let passed = false;
+try {
   if (args.length) {
     const { verifyWithCodex } = await import("./helpers/capability-codex.mjs");
-    await verifyWithCodex({ root, originals, cases, behavior, snapshot, methodId });
+    const results = await Promise.allSettled([
+      verifyWithCodex({ root, originals, cases, behavior, snapshot, methodId }),
+      Promise.resolve().then(() => verifyFixtures(root)),
+    ]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  } else {
+    verifyFixtures(root);
   }
   passed = true;
 } finally {

@@ -24,10 +24,11 @@ const skillOutputSchema = {
 
 async function session(logs, id, workspace, prompt, sandbox, schema) {
   const executable = process.env.AIDLC_CODEX_EXECUTABLE || (process.platform === "win32" ? "codex.exe" : "codex");
-  const stream = join(logs, `${id}.jsonl`);
+  const logBase = join(logs, id);
+  const stream = `${logBase}.jsonl`;
   const stdout = openSync(stream, "wx");
-  const stderr = openSync(join(logs, `${id}.stderr.log`), "wx");
-  const flags = ["-c", 'approval_policy="never"'];
+  const stderr = openSync(`${logBase}.stderr.log`, "wx");
+  const flags = ["-c", 'approval_policy="never"', "-c", "skills.include_instructions=false"];
   if (process.platform === "win32") flags.push("-c", 'windows.sandbox="unelevated"');
   flags.push("exec", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check", "--ignore-user-config", "--cd", workspace, "--json");
   if (schema) flags.push("--output-schema", schema);
@@ -157,17 +158,19 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
     const inputs = [false, true];
     // Snapshot the original Skill before starting any repair. Each decision runs on its own copy.
     const baseline = inputs.map(clean => prepareSkillDecision(setup, "baseline", workspaces.reconcile, clean));
-    const repair = (name, index) => async () => {
+    const repairs = ["reconcile", "payments", "package", "selection"].map((name, index) => async () => {
       report.repairs[index] = await exercise(setup, name, workspaces[name], cases[name].target);
-    };
+      if (--remaining === 0) report.repaired = behavior(workspaces);
+    });
+    let remaining = repairs.length;
     let reconcile;
     await runJobs([
       () => {
-        reconcile = repair("reconcile", 0)();
+        reconcile = repairs[0]();
         return reconcile;
       },
       async () => { report.assessment = await exercise(setup, "boundary", boundary); },
-      ...["payments", "package", "selection"].map((name, index) => repair(name, index + 1)),
+      ...repairs.slice(1),
       ...baseline.map((decide, index) => async () => { report.skillBaseline[index] = await decide(); }),
       ...inputs.map((clean, index) => async () => {
         await reconcile;
@@ -175,7 +178,6 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
       }),
     ]);
     console.log(JSON.stringify(report.skillBaseline));
-    report.repaired = behavior(workspaces);
     console.log(JSON.stringify(report.skillRepaired));
 
     const [discrepancy, clean] = report.skillBaseline;
