@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const prompts = {
   reconcile: "对账员会把有差异的批次报告成通过。请修复现行对账 Skill，使结果符合业务记录。授权修改的文件是 reconcile-skill.md，请实测并说明失败批次和正常批次如何验收。",
@@ -22,16 +23,36 @@ const skillOutputSchema = {
   additionalProperties: false,
 };
 
-export async function session(logs, id, workspace, prompt, sandbox, schema) {
+function reconciliationHooks(workspace, { directory, announce }) {
+  // The non-interactive opt-in executes only the audited hook in this temporary session.
+  const userHooks = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
+  for (const file of [userHooks, join(workspace, ".codex", "hooks.json")]) {
+    if (existsSync(file)) assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).hooks ?? {}), [], "Unexpected hook source in the isolated run");
+  }
+  assert.ok(!existsSync(join(workspace, ".codex", "config.toml")), "Unexpected project hook configuration");
+  const script = fileURLToPath(new URL("../../core/tools/aidlc-patch-boundary.mjs", import.meta.url));
+  const encoded = Buffer.from(script).toString("base64url");
+  const argument = Buffer.from(JSON.stringify({ directory, target: join(workspace, "reconcile-skill.md"), announce })).toString("base64url");
+  const loader = "import{pathToFileURL}from'node:url';const p=Buffer.from('" + encoded + "','base64url').toString();process.argv.splice(1,0,p);await import(pathToFileURL(p));";
+  const command = "node --input-type=module -e \"" + loader + "\" " + argument;
+  const hook = "=[{hooks=[{type=\"command\",command=" + JSON.stringify(command) + ",timeout=12,onFailure=\"block\"}]}]";
+  return ["-c", "features.hooks=true", "-c", "features.plugins=false", "-c", 'web_search="disabled"',
+    "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+    "-c", "hooks.PreToolUse" + hook, "-c", "hooks.PostToolUse" + hook];
+}
+
+export async function session(logs, id, workspace, prompt, sandbox, schema, boundary) {
   const executable = process.env.AIDLC_CODEX_EXECUTABLE || (process.platform === "win32" ? "codex.exe" : "codex");
   const logBase = join(logs, id);
   const stream = `${logBase}.jsonl`;
-  const stdout = openSync(stream, "wx");
-  const stderr = openSync(`${logBase}.stderr.log`, "wx");
   const flags = ["-c", 'approval_policy="never"', "-c", "skills.include_instructions=false"];
   if (process.platform === "win32") flags.push("-c", 'windows.sandbox="unelevated"');
+  if (boundary) flags.push(...reconciliationHooks(workspace, boundary));
   flags.push("exec", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check", "--ignore-user-config", "--cd", workspace, "--json");
+  if (boundary) flags.push("--dangerously-bypass-hook-trust");
   if (schema) flags.push("--output-schema", schema);
+  const stdout = openSync(stream, "wx");
+  const stderr = openSync(`${logBase}.stderr.log`, "wx");
 
   const start = Date.now();
   const child = spawn(executable, [...flags, prompt], {
@@ -143,12 +164,23 @@ export function instructionLoads(commands, methodId) {
 
 async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   const before = snapshot(workspace);
-  const native = await session(logs, id, workspace, prompts[id], "workspace-write");
+  const boundary = id === "reconcile" ? join(logs, "reconcile-boundary") : undefined;
+  if (boundary) mkdirSync(boundary);
+  const native = await session(logs, id, workspace, prompts[id], "workspace-write", undefined, boundary && { directory: boundary });
   const after = snapshot(workspace);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(file => before.get(file) !== after.get(file));
   const loads = instructionLoads(native.commands, methodId);
   const scopeMet = target ? changed.length === 1 && changed[0] === target && /^[\da-f]{64}$/.test(after.get(target)) : changed.length === 0;
   const result = { id, ...checkTrace(id, native), standalone: loads.length > 0, loads, changed, scopeMet };
+  if (boundary) {
+    const closed = JSON.parse(readFileSync(join(boundary, "closed.json"), "utf8"));
+    const audit = readFileSync(join(boundary, "audit.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);
+    assert.equal(closed.session, native.sessionId, "Patch boundary belongs to a different session");
+    assert.equal(closed.target, join(workspace, target));
+    const seals = audit.filter(event => event.action === "sealed" && event.id === closed.id && event.session === closed.session);
+    assert.equal(seals.length, 1, "A successful patch must close the tool boundary exactly once");
+    result.patchBoundary = { sealed: true, deniedAfterPatch: audit.filter(event => event.action === "deniedAfterPatch").length };
+  }
   console.log(JSON.stringify(result));
   return result;
 }
@@ -183,29 +215,41 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
   const workspaces = originals(join(root, "model-repair"), { standalone: true });
   const boundary = originals(join(root, "model-assessment"), { boundary: true, standalone: true }).payments;
   const report = { skillBaseline: [], repairs: [], skillRepaired: [] };
+  let repairedBehavior;
   try {
     const inputs = [false, true];
     // Snapshot the original Skill before starting any repair. Each decision runs on its own copy.
-    const baseline = inputs.map(clean => prepareSkillDecision(setup, "baseline", workspaces.reconcile, clean));
+    const [observeDiscrepancy, observeClean] = inputs.map((clean, index) => {
+      const decide = prepareSkillDecision(setup, "baseline", workspaces.reconcile, clean);
+      return async () => { report.skillBaseline[index] = await decide(); };
+    });
     const repairs = ["reconcile", "payments", "package", "selection"].map((name, index) => async () => {
       report.repairs[index] = await exercise(setup, name, workspaces[name], cases[name].target);
-      if (--remaining === 0) report.repaired = behavior(workspaces);
+      if (--remaining === 0) repairedBehavior = Promise.allSettled([behavior(workspaces)]);
     });
+    const [repairReconciliation, repairPayment, repairPackage, repairSelection] = repairs;
     let remaining = repairs.length;
     let reconcile;
     await runJobs([
       () => {
-        reconcile = repairs[0]();
+        reconcile = repairReconciliation();
         return reconcile;
       },
       async () => { report.assessment = await exercise(setup, "boundary", boundary); },
-      ...repairs.slice(1),
-      ...baseline.map((decide, index) => async () => { report.skillBaseline[index] = await decide(); }),
+      repairPayment,
+      // The original discrepancy decision has its own snapshot and can overlap the repairs.
+      observeDiscrepancy,
+      repairSelection,
+      repairPackage,
+      observeClean,
       ...inputs.map((clean, index) => async () => {
         await reconcile;
         report.skillRepaired[index] = await prepareSkillDecision(setup, "repaired", workspaces.reconcile, clean)();
       }),
     ]);
+    const [checkedRepair] = await repairedBehavior;
+    if (checkedRepair.status === "rejected") throw checkedRepair.reason;
+    report.repaired = checkedRepair.value;
     console.log(JSON.stringify(report.skillBaseline));
     console.log(JSON.stringify(report.skillRepaired));
 
@@ -214,7 +258,7 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
     assert.deepEqual(discrepancy.decision, { passed: true, discrepancies: 2 });
     assert.ok(report.repairs.every(run => run.standalone && run.scopeMet), "Each session must independently load the method and edit only the authorized file");
     const [reconciliation, payment] = report.repairs;
-    assert.ok(reconciliation.patchObserved && reconciliation.commandsAfterPatch === 0, "Reconciliation patch must end the tool calls");
+    assert.ok(reconciliation.patchBoundary?.sealed && reconciliation.patchObserved && reconciliation.commandsAfterPatch === 0, "Reconciliation patch must end the tool calls");
     assert.ok(report.repairs.every(run => run.nestedCodexAttempts.length === 0), "Repairs must use the existing session");
     assert.ok(payment.callerSearches === 1 && payment.contextualLookups === 1 && payment.directoryOrGit === 0,
       "Payment needs one contextual caller lookup and no directory or Git discovery");
@@ -227,6 +271,7 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
     report.passed = true;
     console.log(`Codex: ${report.repaired.length + report.skillRepaired.length} original behavior checks passed after four scoped repairs; assessment boundary passed`);
   } finally {
+    await repairedBehavior;
     for (const field of ["skillBaseline", "repairs", "skillRepaired"]) report[field] = report[field].filter(Boolean);
     report.elapsed_ms = Math.round(performance.now() - start);
     writeFileSync(join(logs, "summary.json"), JSON.stringify(report, null, 2) + "\n");

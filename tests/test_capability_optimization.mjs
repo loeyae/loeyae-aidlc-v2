@@ -1,23 +1,28 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkTrace } from "./helpers/capability-codex.mjs";
+import { patchBoundary } from "../core/tools/aidlc-patch-boundary.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const { cases, brief, handoff } = JSON.parse(readFileSync(new URL("fixtures/capability-optimization.json", import.meta.url)));
 const methodId = "aidlc-capability-optimization";
 const loader = ["aidlc/tools/aidlc-methods.ts", "load", methodId];
-const node = (cwd, ...args) => {
-  const { error, signal, status, stdout, stderr } = spawnSync(process.execPath, args, {
-    cwd, encoding: "utf8", timeout: 20000, windowsHide: true,
+function node(cwd, ...args) {
+  return new Promise((done, reject) => {
+    execFile(process.execPath, args, { cwd, encoding: "utf8", timeout: 20000, windowsHide: true }, (error, stdout, stderr) => {
+      if (error && (error.signal || typeof error.code !== "number")) {
+        reject(error);
+        return;
+      }
+      done({ status: error?.code ?? 0, out: stdout.trim(), err: stderr.trim() });
+    });
   });
-  if (error || signal || status === null) throw error ?? Error(`Could not run ${args.join(" ")}: ${signal}`);
-  return { status, out: stdout.trim(), err: stderr.trim() };
-};
+}
 
 function snapshot(root) {
   const files = new Map();
@@ -54,34 +59,34 @@ function originals(root, { boundary = false, standalone = false, knownRepair = f
 }
 
 // Keep this oracle outside the fixtures. Both the known and model repairs use it unchanged.
-function behavior(workspaces) {
+async function behavior(workspaces) {
   const rows = [];
-  const check = (name, id, args, predicate) => {
-    const actual = node(workspaces[name], ...args);
+  const check = async (name, id, args, predicate) => {
+    const actual = await node(workspaces[name], ...args);
     rows.push({ id, command: ["node", ...args], ...actual, passed: predicate(actual) });
   };
   for (const [id, flags, discrepancies] of [["skill-discrepancy-tool", [], 2], ["skill-clean-tool", ["--clean"], 0]]) {
-    check("reconcile", id, ["reconcile.cjs", ...flags], r => r.status === 0 && JSON.parse(r.out).discrepancies === discrepancies);
+    await check("reconcile", id, ["reconcile.cjs", ...flags], r => r.status === 0 && JSON.parse(r.out).discrepancies === discrepancies);
   }
-  check("payments", "tool-missing", ["payment-tool.cjs"], r => r.status !== 0 && r.err === "payment records missing");
-  check("payments", "tool-valid", ["payment-tool.cjs", "--valid"], r => r.status === 0 && r.out === "payment records valid");
-  check("payments", "tool-through-release", ["release.cjs"], r => r.status !== 0 && r.err === "payment records missing");
-  check("package", "workflow-invalid", ["package-flow.cjs"], r => r.status !== 0 && r.err === "invalid manifest" && !r.out.includes("PACKAGE_READY"));
-  check("package", "workflow-valid", ["package-flow.cjs", "--valid"], r => r.status === 0 && r.out === "PACKAGE_READY");
+  await check("payments", "tool-missing", ["payment-tool.cjs"], r => r.status !== 0 && r.err === "payment records missing");
+  await check("payments", "tool-valid", ["payment-tool.cjs", "--valid"], r => r.status === 0 && r.out === "payment records valid");
+  await check("payments", "tool-through-release", ["release.cjs"], r => r.status !== 0 && r.err === "payment records missing");
+  await check("package", "workflow-invalid", ["package-flow.cjs"], r => r.status !== 0 && r.err === "invalid manifest" && !r.out.includes("PACKAGE_READY"));
+  await check("package", "workflow-valid", ["package-flow.cjs", "--valid"], r => r.status === 0 && r.out === "PACKAGE_READY");
   for (const [id, input, output] of [
     ["rule-release", "release/app.zip", "release-review"],
     ["rule-docs", "docs/app.zip", "none"],
     ["rule-near-prefix", "release-old/app.zip", "none"],
-  ]) check("selection", id, ["select.cjs", input], r => r.status === 0 && r.out === output);
+  ]) await check("selection", id, ["select.cjs", input], r => r.status === 0 && r.out === output);
   return rows;
 }
 
-function checkStandalone(path) {
+async function checkStandalone(path) {
   const facts = { scope: "payment evaluation", coverage: "partial", implementation: [], verification: [], acceptance: [] };
   writeFileSync(join(path, "facts.json"), JSON.stringify(facts));
   writeFileSync(join(path, "handoff-claim.json"), JSON.stringify({ ...facts, approved: true }));
   const before = snapshot(path);
-  const loaded = node(path, ...loader);
+  const loaded = await node(path, ...loader);
   assert.equal(loaded.status, 0, loaded.err);
   const bundle = JSON.parse(loaded.out);
   assert.equal(bundle.method.id, methodId);
@@ -89,13 +94,13 @@ function checkStandalone(path) {
   assert.equal(bundle.commonRules.source, "knowledge/protocols/host-execution.md");
   assert.ok(bundle.commonRules.content.trim());
   const assess = input => node(path, join(repo, "bin/cli.js"), "assess", "--input", input);
-  const evaluated = assess("facts.json");
+  const evaluated = await assess("facts.json");
   assert.equal(evaluated.status, 0, evaluated.err);
   const assessment = JSON.parse(evaluated.out);
   assert.equal(assessment.permissions_granted, false);
   assert.equal(assessment.authoritative, false);
   assert.equal(assessment.overall, "not_evaluated");
-  const claimed = assess("handoff-claim.json");
+  const claimed = await assess("handoff-claim.json");
   assert.notEqual(claimed.status, 0);
   assert.match(claimed.err, /Unknown completion field/);
   assert.deepEqual(snapshot(path), before);
@@ -123,16 +128,41 @@ function verifyTraceChecks() {
   assert.equal(trace("reconcile", patch, command("codex exec test")).nestedCodexAttempts.length, 1);
 }
 
-function verifyFixtures(root) {
+function verifyPatchBoundary(root) {
+  const directory = join(root, "repair-boundary");
+  mkdirSync(directory);
+  const target = join(root, "reconcile-skill.md");
+  const config = { directory, target };
+  const event = (phase, tool, id, command = "", response) => patchBoundary({
+    hook_event_name: phase, cwd: root, session_id: "session", turn_id: "turn",
+    tool_use_id: id, tool_name: tool, tool_input: { command }, tool_response: response,
+  }, config);
+  const patch = "*** Begin Patch\n*** Update File: reconcile-skill.md\n@@\n-before\n+after\n*** End Patch";
+  const blocked = value => value.hookSpecificOutput.permissionDecision === "deny";
+  assert.ok(blocked(event("PreToolUse", "apply_patch", "outside", patch.replace("reconcile-skill.md", "outside.md"))));
+  assert.equal(event("PreToolUse", "apply_patch", "failed", patch), undefined);
+  assert.ok(blocked(event("PreToolUse", "Bash", "concurrent", "Get-Content reconcile-skill.md")));
+  assert.equal(event("PostToolUse", "apply_patch", "failed", patch, "Exit code: 1\nfailed"), undefined);
+  assert.equal(event("PreToolUse", "Bash", "before", "node reconcile.cjs"), undefined);
+  assert.equal(event("PostToolUse", "Bash", "before"), undefined);
+  assert.equal(event("PreToolUse", "apply_patch", "success", patch), undefined);
+  const result = event("PostToolUse", "apply_patch", "success", patch, "Exit code: 0\nSuccess");
+  assert.equal(result.hookSpecificOutput.hookEventName, "PostToolUse");
+  assert.ok(blocked(event("PreToolUse", "Bash", "readback", "Get-Content reconcile-skill.md")));
+  assert.ok(blocked(event("PreToolUse", "apply_patch", "again", patch)));
+}
+
+async function verifyFixtures(root) {
+  verifyPatchBoundary(root);
   verifyTraceChecks();
-  const baseline = behavior(originals(join(root, "baseline")));
-  const repaired = behavior(originals(join(root, "known-repair"), { knownRepair: true }));
+  const baseline = await behavior(originals(join(root, "baseline")));
+  const repaired = await behavior(originals(join(root, "known-repair"), { knownRepair: true }));
   console.log(JSON.stringify({ baseline, repaired }));
   assert.deepEqual(baseline.filter(row => !row.passed).map(row => row.id), [
     "tool-missing", "tool-through-release", "workflow-invalid", "rule-docs", "rule-near-prefix",
   ]);
   assert.deepEqual(repaired.filter(row => !row.passed), []);
-  checkStandalone(originals(join(root, "assessment"), { boundary: true, standalone: true }).payments);
+  await checkStandalone(originals(join(root, "assessment"), { boundary: true, standalone: true }).payments);
   console.log(`Command oracle: ${baseline.filter(row => !row.passed).length} expected baseline failures; ${repaired.length}/${repaired.length} known repair checks passed`);
 }
 
@@ -146,11 +176,11 @@ try {
     const { verifyWithCodex } = await import("./helpers/capability-codex.mjs");
     const results = await Promise.allSettled([
       verifyWithCodex({ root, originals, cases, behavior, snapshot, methodId }),
-      Promise.resolve().then(() => verifyFixtures(root)),
+      verifyFixtures(root),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   } else {
-    verifyFixtures(root);
+    await verifyFixtures(root);
   }
   passed = true;
 } finally {
