@@ -6,18 +6,14 @@
  *   - skills injected via config.skills.paths
  */
 
-import type { HarnessManifest } from "../../scripts/manifest-types.ts";
+import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
 
 const manifest: HarnessManifest = {
   name: "opencode",
   harnessDir: ".opencode",
   skillEntryPath: ".opencode/SKILL.md",
 
-  coreDirs: [
-    { src: "tools", dst: "tools" },
-    { src: "knowledge", dst: "knowledge" },
-    { src: "skills", dst: "skills" },
-  ],
+  coreDirs,
 
   harnessFiles: [
     { src: "plugins/loeyae-aidlc.js", dst: "plugins/loeyae-aidlc.js" },

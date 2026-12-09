@@ -1,25 +1,17 @@
 /** Core authority: locked invocation, immutable inputs, independent OPC verification, publication. */
-import { randomUUID } from "node:crypto";
 import {
 	existsSync,
 	lstatSync,
-	mkdirSync,
-	mkdtempSync,
 	readFileSync,
-	readdirSync,
 	realpathSync,
-	rmSync,
-	writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, parse, relative, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { basename, dirname, parse, relative, resolve } from "node:path";
 import { openDocumentTool, type DocumentSourceOptions } from "./aidlc-document-tool.js";
 import {
 	canonicalJson,
 	sha256FileDigest,
 } from "./aidlc-digest.js";
 import { regularPath } from "./aidlc-document-export.js";
-import { runTrustedHost } from "./aidlc-trusted-host.js";
 import {
 	assertDistinctOutput,
 	loadEditableDocx,
@@ -195,14 +187,7 @@ export async function dispatchDocx(
 				};
 	const request = {
 		schema: "aidlc.docx-request/v1",
-		binding: {
-			...context,
-			invocation: randomUUID(),
-			tool: source.name,
-			tool_digest: source.digest,
-			source_commit: source.revision,
-			inputs: digests,
-		},
+		binding: source.binding(context, digests),
 		recipe,
 		files,
 	};
@@ -216,69 +201,31 @@ export async function dispatchDocx(
 				fail("DOCX_OUTPUT_STALE");
 		}
 	};
-	const session = mkdtempSync(join(realpathSync(tmpdir()), "aidlc-docx-host-"));
-	try {
-		const declared = Object.entries(source.files) as [string, string][];
-		if (declared.length !== 1)
-			fail("DOCX_PACKAGE_INVALID: expected one self-contained runtime");
-		for (const [file, digest] of declared) {
-			if (!/^bin\/[a-zA-Z0-9_.-]+$/.test(file)) fail("DOCX_PACKAGE_INVALID");
-			const bytes = source.read(file);
-			if (sha256FileDigest(bytes) !== digest) fail("DOCX_PACKAGE_DRIFT");
-			mkdirSync(join(session, "bin"), { recursive: true });
-			writeFileSync(join(session, file), bytes, { flag: "wx" });
-		}
-		const result = await runTrustedHost(
-			join(session, source.entrypoint),
-			session,
-			JSON.stringify(request),
-			dispatch.timeout ?? 120000,
-		);
-		if (
-			readdirSync(session).join() !== "bin" ||
-			readdirSync(join(session, "bin")).length !== declared.length
-		)
-			fail("DOCX_UNDECLARED_OUTPUT");
-		for (const [file, digest] of declared)
-			if (
-				lstatSync(join(session, file)).isSymbolicLink() ||
-				hash(join(session, file)) !== digest
-			)
-				fail("DOCX_PACKAGE_DRIFT");
-		const { report, data, validation } = await validateDocxCandidate(
-			request,
-			JSON.parse(result.stdout),
-			baseline,
-		);
-		fresh();
-		report.input.path = input;
-		if (!data) return report;
-		// Parse candidate relationships and Content Types independently, before publication.
-		const artifact = await writeAtomicOutput(
-			input,
-			output!,
-			data,
-			options.command === "beautify" && options.force,
-			async (temporary) => {
-				path(temporary);
-				const candidate = await loadEditableDocx(
-					temporary,
-					sha256FileDigest(data).slice(7),
-				);
-				if (candidate.stylesPart !== baseline.stylesPart)
-					fail("DOCX invariant failed: styles relationship target changed");
-				fresh();
-			},
-		);
-		return {
-			...report,
-			status: "STATIC_PASS",
-			output: artifact,
-			changed_parts: validation!.changedParts,
-			invariants: validation!.invariants,
-			visual_validation: "not_run",
-		};
-	} finally {
-		rmSync(session, { recursive: true, force: true });
-	}
+	const candidate = await source.invoke(request, dispatch.timeout ?? 120000);
+	const { report, data, validation } = await validateDocxCandidate(request, candidate, baseline);
+	fresh();
+	report.input.path = input;
+	if (!data) return report;
+	// Parse candidate relationships and Content Types independently, before publication.
+	const artifact = await writeAtomicOutput(
+		input,
+		output!,
+		data,
+		options.command === "beautify" && options.force,
+		async (temporary) => {
+			path(temporary);
+			const parsed = await loadEditableDocx(temporary, sha256FileDigest(data).slice(7));
+			if (parsed.stylesPart !== baseline.stylesPart)
+				fail("DOCX invariant failed: styles relationship target changed");
+			fresh();
+		},
+	);
+	return {
+		...report,
+		status: "STATIC_PASS",
+		output: artifact,
+		changed_parts: validation!.changedParts,
+		invariants: validation!.invariants,
+		visual_validation: "not_run",
+	};
 }

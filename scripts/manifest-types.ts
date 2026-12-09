@@ -12,6 +12,11 @@ export interface CoreDirMapping {
   dst: string;
 }
 
+export const coreDirs: CoreDirMapping[] = ["tools", "knowledge", "skills"].map(directory => ({
+  src: directory,
+  dst: directory,
+}));
+
 export interface HarnessFile {
   /** Source file relative to harness/<name>/ */
   src: string;

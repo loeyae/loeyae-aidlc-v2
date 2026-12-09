@@ -6,18 +6,14 @@
  *   - tools/, knowledge/ and skills/ are available on demand
  */
 
-import type { HarnessManifest } from "../../scripts/manifest-types.ts";
+import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
 
 const manifest: HarnessManifest = {
   name: "kiro-ide",
   harnessDir: ".",
   skillEntryPath: "SKILL.md",
 
-  coreDirs: [
-    { src: "tools", dst: "tools" },
-    { src: "knowledge", dst: "knowledge" },
-    { src: "skills", dst: "skills" },
-  ],
+  coreDirs,
 
   harnessFiles: [
     { src: "README.md", dst: "README.md" },

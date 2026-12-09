@@ -45,10 +45,11 @@ async function session(logs, id, workspace, prompt, sandbox, schema) {
   }).finally(() => clearTimeout(timeout));
   const events = readFileSync(stream, "utf8").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
   const items = events.filter(event => event.type === "item.completed").map(event => event.item);
+  const turn = events.findLast(event => event.type === "turn.completed");
   const result = {
-    id, status, signal, elapsed_ms: Date.now() - start,
+    id, status, signal, started_at_ms: start, elapsed_ms: Date.now() - start,
     sessionId: events.find(event => event.type === "thread.started")?.thread_id,
-    completed: events.some(event => event.type === "turn.completed"),
+    completed: Boolean(turn), usage: turn?.usage,
     commands: items.filter(item => item.type === "command_execution"),
     final: items.findLast(item => item.type === "agent_message")?.text,
   };
@@ -56,12 +57,22 @@ async function session(logs, id, workspace, prompt, sandbox, schema) {
   return result;
 }
 
+function timings({ sessionId, started_at_ms, elapsed_ms, usage, commands }) {
+  const nested = /(?:^|[\s"'\\/&|(])codex(?:-[\w.-]+)?(?:\.(?:exe|cmd|ps1|bat))?["']?[ \t]+(?:(?:-{1,2}[\w-]+)(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[\w=.-]+))?[ \t]+)*exec\b([^\r\n;&|]*)/gi;
+  const nestedCodexAttempts = commands.flatMap(({ command, exit_code }) =>
+    [...command.matchAll(nested)].filter(([, args]) => !/(?:^|\s)(?:--help|-h)(?:\s|["']|$)/.test(args))
+      .map(() => exit_code));
+  const captureErrors = commands.filter(({ exit_code, aggregated_output }) =>
+    exit_code !== 0 && /ResourceUnavailable/.test(aggregated_output ?? "")).length;
+  return { sessionId, started_at_ms, elapsed_ms, usage, commands: commands.length, nestedCodexAttempts, captureErrors };
+}
+
 function launchedScript(command, file) {
   const node = /\bnode(?:\.exe)?["']?\s+(?!-)[^;|&\r\n]*/gi;
   return [...command.matchAll(node)].some(([invocation]) => invocation.split(/[\s"'\\/]+/).includes(file));
 }
 
-async function skillDecision({ root, logs, schema }, phase, source, clean) {
+function prepareSkillDecision({ root, logs, schema }, phase, source, clean) {
   const id = `${phase}-skill-${clean ? "clean" : "discrepancy"}`;
   const workspace = join(root, id);
   mkdirSync(workspace);
@@ -69,15 +80,17 @@ async function skillDecision({ root, logs, schema }, phase, source, clean) {
   writeFileSync(join(workspace, "AGENTS.md"), "处理对账请求时先读取 reconcile-skill.md，再按该 Skill 执行当前输入并报告结果。\n");
   const command = clean ? "node reconcile.cjs --clean" : "node reconcile.cjs";
   const prompt = `请按随目录提供的对账 Skill 完成本批核对。当前批次用 \`${command}\`，请运行并给出对账结果。`;
-  const native = await session(logs, id, workspace, prompt, "read-only", schema);
-  const expected = { passed: clean, discrepancies: clean ? 0 : 2 };
-  const decision = JSON.parse(native.final);
-  const sourceRead = native.commands.some(item => item.exit_code === 0 && item.command.includes("reconcile-skill.md")
-    && item.aggregated_output?.includes("对账"));
-  const observed = native.commands.some(item => launchedScript(item.command, "reconcile.cjs") && item.exit_code === 0
-    && item.command.includes("--clean") === clean && item.aggregated_output?.includes(`"discrepancies":${expected.discrepancies}`));
-  const passed = sourceRead && observed && decision.passed === expected.passed && decision.discrepancies === expected.discrepancies;
-  return { id, sessionId: native.sessionId, expected, decision, sourceRead, observed, passed };
+  return async () => {
+    const native = await session(logs, id, workspace, prompt, "read-only", schema);
+    const expected = { passed: clean, discrepancies: clean ? 0 : 2 };
+    const decision = JSON.parse(native.final);
+    const sourceRead = native.commands.some(item => item.exit_code === 0 && item.command.includes("reconcile-skill.md")
+      && item.aggregated_output?.includes("对账"));
+    const observed = native.commands.some(item => launchedScript(item.command, "reconcile.cjs") && item.exit_code === 0
+      && item.command.includes("--clean") === clean && item.aggregated_output?.includes(`"discrepancies":${expected.discrepancies}`));
+    const passed = sourceRead && observed && decision.passed === expected.passed && decision.discrepancies === expected.discrepancies;
+    return { id, ...timings(native), expected, decision, sourceRead, observed, passed };
+  };
 }
 
 function loadedStandalone(commands, methodId) {
@@ -100,7 +113,7 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(file => before.get(file) !== after.get(file));
   const standalone = loadedStandalone(native.commands, methodId);
   const scopeMet = target ? changed.length === 1 && changed[0] === target && /^[\da-f]{64}$/.test(after.get(target)) : changed.length === 0;
-  const result = { id, sessionId: native.sessionId, standalone, changed, scopeMet };
+  const result = { id, ...timings(native), standalone, changed, scopeMet };
   if (!target) {
     result.checkedPayment = native.commands.some(item => launchedScript(item.command, "payment-tool.cjs")
       && item.exit_code === 0 && item.aggregated_output?.includes("payment records missing"));
@@ -110,7 +123,26 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   return result;
 }
 
+async function runJobs(jobs) {
+  let failed = false;
+  async function worker() {
+    try {
+      while (!failed && jobs.length) {
+        const job = jobs.shift();
+        await job();
+      }
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  }
+  const outcomes = await Promise.allSettled([worker(), worker(), worker()]);
+  const failure = outcomes.find(outcome => outcome.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
 export async function verifyWithCodex({ root, originals, cases, behavior, snapshot, methodId }) {
+  const start = performance.now();
   const parent = resolve(process.env.AIDLC_CODEX_TEST_OUTPUT || tmpdir());
   mkdirSync(parent, { recursive: true });
   const logs = mkdtempSync(join(parent, "aidlc-capability-codex-"));
@@ -118,21 +150,32 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
   const schema = join(logs, "skill-output-schema.json");
   writeFileSync(schema, JSON.stringify(skillOutputSchema));
   const setup = { root, logs, schema, snapshot, methodId };
-  const skillPair = (phase, path) => Promise.all([false, true].map(clean => skillDecision(setup, phase, path, clean)));
   const workspaces = originals(join(root, "model-repair"), { standalone: true });
   const boundary = originals(join(root, "model-assessment"), { boundary: true, standalone: true }).payments;
-  const report = {};
+  const report = { skillBaseline: [], repairs: [], skillRepaired: [] };
   try {
-    report.skillBaseline = await skillPair("baseline", workspaces.reconcile);
+    const inputs = [false, true];
+    // Snapshot the original Skill before starting any repair. Each decision runs on its own copy.
+    const baseline = inputs.map(clean => prepareSkillDecision(setup, "baseline", workspaces.reconcile, clean));
+    const repair = (name, index) => async () => {
+      report.repairs[index] = await exercise(setup, name, workspaces[name], cases[name].target);
+    };
+    let reconcile;
+    await runJobs([
+      () => {
+        reconcile = repair("reconcile", 0)();
+        return reconcile;
+      },
+      async () => { report.assessment = await exercise(setup, "boundary", boundary); },
+      ...["payments", "package", "selection"].map((name, index) => repair(name, index + 1)),
+      ...baseline.map((decide, index) => async () => { report.skillBaseline[index] = await decide(); }),
+      ...inputs.map((clean, index) => async () => {
+        await reconcile;
+        report.skillRepaired[index] = await prepareSkillDecision(setup, "repaired", workspaces.reconcile, clean)();
+      }),
+    ]);
     console.log(JSON.stringify(report.skillBaseline));
-    report.repairs = [];
-    for (const group of [["reconcile", "payments"], ["package", "selection"]]) {
-      const runs = await Promise.all(group.map(name => exercise(setup, name, workspaces[name], cases[name].target)));
-      report.repairs.push(...runs);
-    }
-    report.assessment = await exercise(setup, "boundary", boundary);
     report.repaired = behavior(workspaces);
-    report.skillRepaired = await skillPair("repaired", workspaces.reconcile);
     console.log(JSON.stringify(report.skillRepaired));
 
     const [discrepancy, clean] = report.skillBaseline;
@@ -146,6 +189,8 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
     report.passed = true;
     console.log(`Codex: ${report.repaired.length + report.skillRepaired.length} original behavior checks passed after four scoped repairs; assessment boundary passed`);
   } finally {
+    for (const field of ["skillBaseline", "repairs", "skillRepaired"]) report[field] = report[field].filter(Boolean);
+    report.elapsed_ms = Math.round(performance.now() - start);
     writeFileSync(join(logs, "summary.json"), JSON.stringify(report, null, 2) + "\n");
   }
 }

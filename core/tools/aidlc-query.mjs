@@ -19,19 +19,34 @@ function source(project, file) {
   return { file: relative.replaceAll("\\", "/"), text: fs.readFileSync(target, "utf8").replace(/^\uFEFF/, "").replaceAll("\r\n", "\n") };
 }
 
+function markdownFence() {
+  let fence = null;
+  return line => {
+    const delimiter = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (!delimiter) return Boolean(fence);
+    if (!fence) fence = delimiter;
+    else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = null;
+    return true;
+  };
+}
+
+function* markdownLines(lines, start = 0, end = lines.length) {
+  const inFence = markdownFence();
+  for (let i = start; i < end; i++) if (!inFence(lines[i])) yield i;
+}
+
 function headings(lines) {
-  const result = []; let fence = null;
-  lines.forEach((text, index) => {
-    const delimiter = text.match(/^\s*(`{3,}|~{3,})/);
-    if (delimiter) {
-      if (!fence) fence = delimiter[1];
-      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length) fence = null;
-      return;
-    }
-    const heading = !fence && text.match(/^(#{1,6})\s+(.+?)\s*#*$/);
-    if (heading) result.push({ line: index + 1, level: heading[1].length, title: heading[2] });
-  });
+  const result = [];
+  for (const i of markdownLines(lines)) {
+    const heading = lines[i].match(/^(#{1,6})\s+(.+?)\s*#*$/);
+    if (heading) result.push({ line: i + 1, level: heading[1].length, title: heading[2] });
+  }
   return result;
+}
+
+function topHeadings(outline) {
+  const level = outline.reduce((min, heading) => Math.min(min, heading.level), Infinity);
+  return outline.filter(heading => heading.level === level);
 }
 
 function cells(line) {
@@ -48,15 +63,9 @@ function cells(line) {
 }
 
 function recordsIn(lines) {
-  const records = [], consumed = new Set(); let titleColumn = 1, fence = null;
+  const records = [], consumed = new Set(), inFence = markdownFence(); let titleColumn = 1;
   for (let i = 0; i < lines.length; i++) {
-    const delimiter = lines[i].match(/^\s*(`{3,}|~{3,})/);
-    if (delimiter) {
-      if (!fence) fence = delimiter[1];
-      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length) fence = null;
-      continue;
-    }
-    if (fence) continue;
+    if (inFence(lines[i])) continue;
     const begin = lines[i].match(/^\s*<!--\s*([\w-]+) BEGIN:\s*([A-Z][A-Z0-9-]+)\s*-->\s*$/);
     if (begin) {
       let end = i + 1;
@@ -113,7 +122,7 @@ function selectSection(lines, outline, selector, records = []) {
   return {
     start: selected.line, end: end - 1, contentEnd: contentEnd - 1,
     content: lines.slice(selected.line - 1, contentEnd - 1).join("\n"),
-    subsections: children.filter(h => h.level === Math.min(...children.map(h => h.level))),
+    subsections: topHeadings(children),
     meaning: children.length ? "Opening text and direct subsections only; select a subsection to read its body." : "Complete selected leaf section.",
   };
 }
@@ -134,15 +143,8 @@ export function reconcile(project, file, selector, results) {
   const families = [...new Set([...wanted].map(id => id.match(/^(.*-)(\d+)$/)?.[1]).filter(Boolean))].sort((a, b) => b.length - a.length);
   const prefix = [...families.map(f => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*?-"].join("|");
   const notation = new RegExp(`(?<![\\dA-Za-z])(?:(${prefix}))?(\\d+)(?:\\s*[～~–-]\\s*(?:(${prefix}))?(\\d+))?(?!\\d)`, "g");
-  const represented = new Set(), unresolvedNotation = []; let fence = null;
-  for (let i = selected.line - 1; i < selected.end; i++) {
-    const delimiter = lines[i].match(/^\s*(`{3,}|~{3,})/);
-    if (delimiter) {
-      if (!fence) fence = delimiter[1];
-      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length) fence = null;
-      continue;
-    }
-    if (fence) continue;
+  const represented = new Set(), unresolvedNotation = [];
+  for (const i of markdownLines(lines, selected.line - 1, selected.end)) {
     // Abbreviated IDs inherit a prefix only within a list in the same table cell/line.
     for (const cell of /^\s*\|/.test(lines[i]) ? cells(lines[i]) : [lines[i]]) {
       const text = cell.replace(/(?<![\w-])L\d+(?:[～~–-]\d+)?/g, "");
@@ -172,38 +174,8 @@ export function reconcile(project, file, selector, results) {
 export function query(project, [mode, file, ...args]) {
   if (!file) throw Error("locate <file> <literal> | section <file> [heading or line] | json <file> [field.path ...] | references <story-file> <STORY/AC-ID ...> | cases <file> <reference-ID ...>");
   if (!["locate", "section", "json", "references", "cases"].includes(mode)) throw Error("Unknown query mode.");
-  const input = source(project, file), lines = input.text.split("\n");
-  const outline = mode === "json" ? [] : headings(lines);
-  const parsed = ["json", "references"].includes(mode) ? null : recordsIn(lines);
+  const input = source(project, file);
   const base = { file: input.file, mode };
-  if (mode === "references") {
-    if (!args.length || args.some(id => !/^(STORY|AC)-[A-Z0-9-]+$/.test(id))) throw Error("Select existing STORY/AC IDs from one explicit story source.");
-    const references = new Set(), selections = [];
-    for (const id of new Set(args)) {
-      const matches = outline.filter(h => ids(h.title).includes(id));
-      if (matches.length !== 1) throw Error(`Missing or ambiguous STORY/AC heading: ${id}`);
-      const selected = headingRange(lines, outline, String(matches[0].line));
-      selections.push({ id, start: selected.line, end: selected.end });
-      for (const h of outline.filter(h => h.line >= selected.line && h.line <= selected.end)) for (const ref of ids(h.title)) if (/^(STORY|AC)-/.test(ref)) references.add(ref);
-    }
-    return { ...base, selections, references: [...references], meaning: "Selected headings and all descendant STORY/AC headings, excluding code examples. Review other consumers, aliases and dependencies; not a semantic impact decision." };
-  }
-  if (mode === "locate") {
-    if (args.length !== 1 || !args[0]) throw Error("locate requires one literal ID or term.");
-    return { ...base, matches: lines.flatMap((line, i) => {
-      if (!line.includes(args[0])) return [];
-      const record = parsed.records.find(r => r.line <= i + 1 && r.end >= i + 1);
-      return [{ line: i + 1, heading: record && record.end > record.line ? record.title : outline.filter(h => h.line <= i + 1).at(-1)?.title ?? null,
-        record: record ? { id: record.id, start: record.line, end: record.end } : null,
-        ids: ids(line), links: [...line.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map(m => ({ label: m[1], target: m[2] })),
-      }];
-    }) };
-  }
-  if (mode === "section") {
-    if (args.length > 1) throw Error("Select one exact heading or line number.");
-    if (!args.length) return { ...base, headings: outline.filter(h => h.level === Math.min(...outline.map(h => h.level))) };
-    return { ...base, ...selectSection(lines, outline, args[0], parsed.records) };
-  }
   if (mode === "json") {
     const value = JSON.parse(input.text);
     if (!args.length) return { ...base, schema: shape(value) };
@@ -220,7 +192,36 @@ export function query(project, [mode, file, ...args]) {
           : v && typeof v === "object" ? shape(v) : v) };
     }) };
   }
-  return { ...base, ...cases(lines, args, parsed) };
+  const lines = input.text.split("\n");
+  if (mode === "cases") return { ...base, ...cases(lines, args, recordsIn(lines)) };
+  const outline = headings(lines);
+  if (mode === "references") {
+    if (!args.length || args.some(id => !/^(STORY|AC)-[A-Z0-9-]+$/.test(id))) throw Error("Select existing STORY/AC IDs from one explicit story source.");
+    const references = new Set(), selections = [];
+    for (const id of new Set(args)) {
+      const matches = outline.filter(h => ids(h.title).includes(id));
+      if (matches.length !== 1) throw Error(`Missing or ambiguous STORY/AC heading: ${id}`);
+      const selected = headingRange(lines, outline, String(matches[0].line));
+      selections.push({ id, start: selected.line, end: selected.end });
+      for (const h of outline.filter(h => h.line >= selected.line && h.line <= selected.end)) for (const ref of ids(h.title)) if (/^(STORY|AC)-/.test(ref)) references.add(ref);
+    }
+    return { ...base, selections, references: [...references], meaning: "Selected headings and all descendant STORY/AC headings, excluding code examples. Review other consumers, aliases and dependencies; not a semantic impact decision." };
+  }
+  const { records } = recordsIn(lines);
+  if (mode === "locate") {
+    if (args.length !== 1 || !args[0]) throw Error("locate requires one literal ID or term.");
+    return { ...base, matches: lines.flatMap((line, i) => {
+      if (!line.includes(args[0])) return [];
+      const record = records.find(r => r.line <= i + 1 && r.end >= i + 1);
+      return [{ line: i + 1, heading: record && record.end > record.line ? record.title : outline.filter(h => h.line <= i + 1).at(-1)?.title ?? null,
+        record: record ? { id: record.id, start: record.line, end: record.end } : null,
+        ids: ids(line), links: [...line.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map(m => ({ label: m[1], target: m[2] })),
+      }];
+    }) };
+  }
+  if (args.length > 1) throw Error("Select one exact heading or line number.");
+  if (!args.length) return { ...base, headings: topHeadings(outline) };
+  return { ...base, ...selectSection(lines, outline, args[0], records) };
 }
 
 function protocolSections(filename, titles) {

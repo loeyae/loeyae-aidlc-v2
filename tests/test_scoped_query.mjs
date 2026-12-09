@@ -122,6 +122,12 @@ try {
   assert(!selectedCase.content.includes("AC-020701") && !selectedCase.content.includes("AC-020703"));
   put("example.md", "````md\n```example\n<!-- UC-D BEGIN: UC-D-900 -->\nAC-020703\n<!-- UC-D END: UC-D-900 -->\n```\n````\n");
   assert.equal(query(root, ["cases", "example.md", "AC-020703"]).candidates.length, 0);
+  // A large outline must not pass every heading as a separate function argument.
+  put("manual.md", "# Manual\n" + "## Section\nBody.\n".repeat(150000));
+  assert.deepEqual(query(root, ["section", "manual.md"]).headings, [{ line: 1, level: 1, title: "Manual" }]);
+  const manual = query(root, ["section", "manual.md", "Manual"]);
+  assert.equal(manual.subsections.length, 150000);
+  assert.equal(manual.content, "# Manual");
   put("broken.md", "<!-- UC-D BEGIN: UC-D-001 -->\nsource_ref: AC-020703\n");
   assert.throws(() => query(root, ["cases", "broken.md", "AC-020703"]), /Unclosed/);
   assert.throws(() => query(root, ["cases", "qa.md"]));

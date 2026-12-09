@@ -162,8 +162,12 @@ try {
   config.repositories.operation.remote = "https://example.org/dfi/mini.git"; saveConfig();
   assert.throws(() => new ProjectRules(project).select({ operation: [] }), /origin does not match/);
   config.repositories.operation.remote = origin; saveConfig();
-  const nested = path.join(roots.operation, "nested"); fs.mkdirSync(nested); git(nested, ["init", "--quiet"]);
-  assert.throws(() => new ProjectRules(project).select({ operation: ["nested/new.ts"] }), /different Git repository/);
+  const nested = path.join(roots.operation, "nested"); fs.mkdirSync(nested);
+  const nestedScope = { operation: ["nested/new.ts", "nested/second.ts"] };
+  rules = new ProjectRules(project);
+  only(rules.select(nestedScope), ["docs:base.md", "operation:base.md"]);
+  git(nested, ["init", "--quiet"]);
+  assert.throws(() => rules.select(nestedScope), /different Git repository/);
   const outside = path.join(temporary, "outside"); fs.mkdirSync(outside);
   const link = path.join(roots.operation, "escape"); fs.symlinkSync(outside, link, "junction");
   assert.throws(() => new ProjectRules(project).select({ operation: ["escape/new.tsx"] }), /outside rule source/);

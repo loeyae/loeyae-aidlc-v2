@@ -11,18 +11,14 @@
  * and acceptance rules.
  */
 
-import type { HarnessManifest } from "../../scripts/manifest-types.ts";
+import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
 
 const manifest: HarnessManifest = {
   name: "codex",
   harnessDir: ".agents/skills/loeyae-aidlc",
   skillEntryPath: ".agents/skills/loeyae-aidlc/SKILL.md",
 
-  coreDirs: [
-    { src: "tools", dst: "tools" },
-    { src: "knowledge", dst: "knowledge" },
-    { src: "skills", dst: "skills" },
-  ],
+  coreDirs,
 
   harnessFiles: [
     { src: "README.md", dst: "README.md" },

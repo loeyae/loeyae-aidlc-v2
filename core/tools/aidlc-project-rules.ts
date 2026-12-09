@@ -181,12 +181,17 @@ export class ProjectRules {
     for (const [id, files] of Object.entries(scope)) {
       const root = this.root(id);
       if (!Array.isArray(files) || files.some(file => typeof file !== "string")) throw Error(`${id}: scope must be an array of planned/affected paths`);
+      // Each path is confined individually. Git discovery only depends on the
+      // canonical directory, so files in the same directory share one lookup.
+      const checked = new Set([root]);
       for (const file of files) {
         let candidate = path.join(root, relative(file));
         while (!fs.existsSync(candidate)) candidate = path.dirname(candidate);
-        confined(root, candidate); // Includes new files under an existing symlink/junction.
-        const directory = fs.statSync(candidate).isDirectory() ? candidate : path.dirname(candidate);
+        const actual = confined(root, candidate); // Includes new files under an existing symlink/junction.
+        const directory = fs.statSync(actual).isDirectory() ? actual : fs.realpathSync(path.dirname(candidate));
+        if (checked.has(directory)) continue;
         if (fs.realpathSync(git(directory, ["rev-parse", "--show-toplevel"])) !== root) throw Error(`${id}: target belongs to a different Git repository: ${file}`);
+        checked.add(directory);
       }
     }
     const selected = new Map<string, Rule & { reasons: string[] }>(), visiting = new Set<string>();
@@ -199,10 +204,17 @@ export class ProjectRules {
       selected.set(rule.id, { ...rule, reasons: [reason] });
     };
     for (const rule of candidates) {
+      if (rule.always) {
+        add(rule, "required repository/shared baseline");
+        continue;
+      }
       const repo = rule.id.split(":")[0], files = Object.hasOwn(scope, repo) ? scope[repo] : [];
-      const matches = files.filter(file => rule.include.some(glob => rulePattern(glob).test(slash(file))) && !rule.exclude.some(glob => rulePattern(glob).test(slash(file))));
-      if (rule.always) add(rule, "required repository/shared baseline");
-      else if (matches.length) add(rule, `path (${matches.length}): ${matches[0]}`);
+      const includes = rule.include.map(rulePattern), excludes = rule.exclude.map(rulePattern);
+      const matches = includes.length ? files.filter(file => {
+        const target = slash(file);
+        return includes.some(glob => glob.test(target)) && !excludes.some(glob => glob.test(target));
+      }) : [];
+      if (matches.length) add(rule, `path (${matches.length}): ${matches[0]}`);
       else if (rule.tasks.some(task => tasks.includes(task))) add(rule, "explicit task kind");
     }
     return { scope, selected: [...selected.values()], coverage: "not_evaluated", permissions_granted: false };

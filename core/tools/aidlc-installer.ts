@@ -129,9 +129,8 @@ function sleep(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-function acquireGlobalLock(): { path: string; fd: number } {
-  mkdirSync(INSTALL_STATE_DIR, { recursive: true });
-  const lockPath = path.join(INSTALL_STATE_DIR, ".install.lock");
+function acquireLock(lockPath: string, purpose: string) {
+  mkdirSync(dirname(lockPath), { recursive: true });
   const started = Date.now();
   while (true) {
     try {
@@ -146,13 +145,15 @@ function acquireGlobalLock(): { path: string; fd: number } {
       } catch {
         continue;
       }
-      if (Date.now() - started > 5000) throw new Error(`timed out waiting for installer lock: ${lockPath}`);
+      if (Date.now() - started > 5000) throw new Error(`timed out waiting for ${purpose} lock: ${lockPath}`);
       sleep(25);
     }
   }
 }
 
-function releaseGlobalLock(lock: { path: string; fd: number }): void {
+const acquireGlobalLock = () => acquireLock(path.join(INSTALL_STATE_DIR, ".install.lock"), "installer");
+
+function releaseLock(lock: { path: string; fd: number }): void {
   closeSync(lock.fd);
   if (existsSync(lock.path)) unlinkSync(lock.path);
 }
@@ -321,7 +322,7 @@ export function installManagedAssets(
     }
     throw error;
   } finally {
-    releaseGlobalLock(lock);
+    releaseLock(lock);
   }
 }
 
@@ -379,7 +380,7 @@ export function migrateManagedOwnership(previousOwner: string, nextOwner: string
     }
     throw error;
   } finally {
-    releaseGlobalLock(lock);
+    releaseLock(lock);
   }
 }
 
@@ -418,34 +419,13 @@ export function uninstallManagedAssets(owner: string, targets: string[], deactiv
     }
     throw error;
   } finally {
-    releaseGlobalLock(lock);
+    releaseLock(lock);
   }
 }
 
 export function updateSharedJson<T>(file: string, update: (current: Record<string, unknown>) => { value: Record<string, unknown>; result: T }): T {
   const resolved = path.resolve(file);
-  mkdirSync(dirname(resolved), { recursive: true });
-  const lockPath = `${resolved}.loeyae-aidlc.lock`;
-  const started = Date.now();
-  let lockFd: number;
-  while (true) {
-    try {
-      lockFd = openSync(lockPath, "wx", 0o600);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      try {
-        if (Date.now() - statSync(lockPath).mtimeMs > 30000) {
-          unlinkSync(lockPath);
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() - started > 5000) throw new Error(`timed out waiting for JSON config lock: ${lockPath}`);
-      sleep(25);
-    }
-  }
+  const lock = acquireLock(`${resolved}.loeyae-aidlc.lock`, "JSON config");
   try {
     const current = existsSync(resolved) ? JSON.parse(readFileSync(resolved, "utf8")) : {};
     if (typeof current !== "object" || current === null || Array.isArray(current)) throw new Error(`JSON config must be an object: ${resolved}`);
@@ -453,7 +433,6 @@ export function updateSharedJson<T>(file: string, update: (current: Record<strin
     atomicWrite(resolved, `${JSON.stringify(value, null, 2)}\n`);
     return result;
   } finally {
-    closeSync(lockFd!);
-    if (existsSync(lockPath)) unlinkSync(lockPath);
+    releaseLock(lock);
   }
 }

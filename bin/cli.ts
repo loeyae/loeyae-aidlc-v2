@@ -10,13 +10,11 @@ import {
   cpSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -141,7 +139,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function run(script: string, args: string[], input?: string): never | void {
+function run(script: string, args: string[]): void {
   const tsx = pathToFileURL(require.resolve("tsx")).href;
   // 4.11.0: the shared 64 MB limit (Node's default 1 MB overflowed on large reports);
   // an overflow throws a SubprocessOverflowError naming the child. The child's own
@@ -150,7 +148,6 @@ function run(script: string, args: string[], input?: string): never | void {
     stdio: "pipe",
     cwd: process.cwd(),
     encoding: "utf8",
-    input,
   }, { propagate: false });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
@@ -425,10 +422,6 @@ function parseDeployOptions(args: string[], allowList: boolean): DeployOptions {
   return options;
 }
 
-function getBuildHarness(harness: string): string {
-  return harness;
-}
-
 interface DistStatus {
   harness: string;
   distRoot: string;
@@ -447,13 +440,13 @@ function newestMtime(target: string): number {
 }
 
 function inspectDist(harness: string): DistStatus {
-  const buildHarness = getBuildHarness(harness);
-  const distRoot = resolve(ROOT, "dist", buildHarness);
-  const sourcePaths = [resolve(ROOT, "core"), resolve(ROOT, "harness", buildHarness), resolve(ROOT, "scripts/build.ts")];
+  const distRoot = resolve(ROOT, "dist", harness);
+  const sourcePaths = ["core", `harness/${harness}`, "scripts/build.ts", "scripts/manifest-types.ts", "scripts/generate-methods.ts"]
+    .map(file => resolve(ROOT, file));
   const sourceCheckout = sourcePaths.every((entry) => existsSync(entry));
   const missing = !existsSync(distRoot);
   const stale = !missing && sourceCheckout && newestMtime(distRoot) + 1 < Math.max(...sourcePaths.map(newestMtime));
-  return { harness: buildHarness, distRoot, missing, stale };
+  return { harness, distRoot, missing, stale };
 }
 
 function ensureDist(harness: string): string {
@@ -610,12 +603,9 @@ function reportLegacyBackup(backup: LegacyInstallBackup): void {
 }
 
 function getClaudeDeployment(customTarget: string): ClaudeDeployment {
-  const projectRoot = customTarget ? resolve(customTarget) : "";
-  if (customTarget) {
-    if (!existsSync(projectRoot) || !lstatSync(projectRoot).isDirectory() || lstatSync(projectRoot).isSymbolicLink()) {
-      throw new Error(`Claude --target must be an existing, non-symlink project directory: ${projectRoot}`);
-    }
-  }
+  const projectRoot = customTarget
+    ? requireProjectDirectory(customTarget, "Claude --target must be an existing, non-symlink project directory")
+    : "";
   const marketplaceRoot = customTarget ? resolve(projectRoot, ".claude/loeyae-aidlc-marketplace") : CLAUDE_GLOBAL_MARKETPLACE_ROOT;
   return {
     marketplaceRoot,
@@ -664,10 +654,10 @@ function unregisterClaudePlugin(deployment: ClaudeDeployment): void {
   if (removeStatus !== 0) throw new Error(`Claude Code marketplace unregister failed: ${CLAUDE_MARKETPLACE_NAME}`);
 }
 
-function requireProjectDirectory(projectTarget: string): string {
+function requireProjectDirectory(projectTarget: string, message = "--project must be an existing, non-symlink directory"): string {
   const project = resolve(projectTarget);
   if (!existsSync(project) || !lstatSync(project).isDirectory() || lstatSync(project).isSymbolicLink()) {
-    throw new Error(`--project must be an existing, non-symlink directory: ${project}`);
+    throw new Error(`${message}: ${project}`);
   }
   return project;
 }
@@ -1046,11 +1036,7 @@ function installOne(harness: string, customTarget: string, projectTarget: string
 
 function managedTargetsFor(harness: string, customTarget: string, projectTarget: string): string[] {
   if (harness === "deepseek" && projectTarget && !customTarget) {
-    const project = resolve(projectTarget);
-    if (!existsSync(project) || !lstatSync(project).isDirectory() || lstatSync(project).isSymbolicLink()) {
-      throw new Error(`--project must be an existing, non-symlink directory: ${project}`);
-    }
-    return [resolve(project, ".dsh/skills/loeyae-aidlc")];
+    return [resolve(requireProjectDirectory(projectTarget), ".dsh/skills/loeyae-aidlc")];
   }
   if (harness === "codebuddy" && !customTarget) return [getCodeBuddyDeployment(projectTarget).marketplaceRoot];
   if (harness === "qoder" && !customTarget) return [getQoderDeployment(projectTarget).pluginRoot];
@@ -1212,15 +1198,11 @@ function deploy(args: string[], operation: "install" | "uninstall"): void {
     console.log(operation === "install"
       ? "⚠️  Restart affected platforms to activate."
       : `✅ Uninstalled ${harnesses.length} installer-owned global platform installation${harnesses.length === 1 ? "" : "s"}.`);
-    if (operation === "install") {
-    }
     return;
   }
   const harness = options.harness || "kiro-crew";
   if (operation === "install") installOne(harness, options.target, options.project, options.migrateLegacy);
   else uninstallOne(harness, options.target, options.project);
-  if (operation === "install") {
-  }
 }
 
 function help(): void {
@@ -1249,8 +1231,7 @@ function topicHelp(topic?: string): void {
   if (topic === "migration") { console.log("AIDLC 5 uses one host execution contract. Old stage orchestration and wrappers are removed. Preserve business documents, real approvals, validation results and unknown processes. Resume from actual code/Git and acceptance; do not regenerate old workflow records. Installation replaces only owned assets and removes only recognized AIDLC hooks. Migrate project commands to .agents/tools, service connections to .agents/mcp/servers.json and domain knowledge to Skill references. See README.md and core/knowledge/protocols/project-rules.md."); return; }
   throw new Error(`Unknown help topic: ${topic}; use help or help migration`);
 }
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
+async function main([command, ...rest]: string[]): Promise<void> {
   switch (command) {
     case "work": (await import("../core/tools/aidlc-host-work")).runHostWorkCli(rest); break;
     case "rules": (await import("../core/tools/aidlc-project-rules")).runProjectRulesCli(rest); break;
@@ -1275,6 +1256,7 @@ async function main(): Promise<void> {
     default: throw new Error(`Unsupported command: ${command}. Use help for current methods or help migration; historical workflow commands do not execute.`);
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { await main(); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
+export async function runCli(args = process.argv.slice(2)): Promise<void> {
+  try { await main(args); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
 }
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await runCli();

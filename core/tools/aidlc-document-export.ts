@@ -4,7 +4,6 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	readdirSync,
 	realpathSync,
@@ -13,7 +12,6 @@ import {
 	writeFileSync,
 	linkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import {
 	parse,
 	basename,
@@ -32,7 +30,7 @@ import {
 	canonicalJson,
 	sha256FileDigest,
 } from "./aidlc-digest.js";
-import { findBrowser, runTrustedHost } from "./aidlc-trusted-host.js";
+import { findBrowser } from "./aidlc-trusted-host.js";
 import type { ExportOptions } from "./aidlc-export.js";
 const MarkdownIt = createRequire(import.meta.url)("markdown-it");
 function requirePathRoot(p: string) {
@@ -322,17 +320,9 @@ export async function dispatchDocumentExport(
 	const snapshot = snapshotExportInputs(options);
 	const { input, output, template, fontDirs, browser, force, ...recipe } =
 		options;
-	const binding = {
-		...context,
-		invocation: randomUUID(),
-		tool: source.name,
-		tool_digest: source.digest,
-		source_commit: source.revision,
-		inputs: snapshot.digests,
-	};
 	const request = {
 		schema: "aidlc.document-request/v1",
-		binding,
+		binding: source.binding(context, snapshot.digests),
 		recipe: {
 			...recipe,
 			input: snapshot.input,
@@ -342,64 +332,13 @@ export async function dispatchDocumentExport(
 		},
 		files: snapshot.files,
 	};
-	const session = mkdtempSync(join(realpathSync(tmpdir()), "aidlc-document-host-"));
-	try {
-		const declared = Object.entries(source.files) as [string, string][];
-		if (
-			declared.length > 16 ||
-			!Object.hasOwn(source.files, source.entrypoint)
-		)
-			fail("EXPORT_PACKAGE_INVALID");
-		for (const [file, digest] of declared) {
-			if (
-				!/^bin\/[a-zA-Z0-9_.-]+$/.test(file) ||
-				!/^sha256:[a-f0-9]{64}$/.test(digest)
-			)
-				fail("EXPORT_PACKAGE_INVALID");
-			const bytes = source.read(file);
-			if (sha256FileDigest(bytes) !== digest) fail("EXPORT_PACKAGE_DRIFT");
-			mkdirSync(join(session, "bin"), { recursive: true });
-			writeFileSync(join(session, file), bytes, { flag: "wx" });
-		}
-		const result = await runTrustedHost(
-			join(session, source.entrypoint),
-			session,
-			JSON.stringify(request),
-			dispatch.timeout ?? 240000,
-		);
-		const found: string[] = [];
-		const inspect = (dir: string) => {
-			for (const e of readdirSync(dir, { withFileTypes: true })) {
-				const p = join(dir, e.name),
-					key = relative(session, p).replace(/\\/g, "/");
-				if (e.isSymbolicLink()) fail("EXPORT_UNDECLARED_OUTPUT");
-				if (e.isDirectory()) {
-					if (key !== "bin") fail("EXPORT_UNDECLARED_OUTPUT");
-					inspect(p);
-				} else if (
-					!Object.hasOwn(source.files, key) ||
-					sha256FileDigest(readFileSync(p)) !== source.files[key]
-				)
-					fail("EXPORT_UNDECLARED_OUTPUT");
-				else found.push(key);
-			}
-		};
-		inspect(session);
-		if (found.length !== declared.length)
-			fail("EXPORT_PACKAGE_DRIFT: missing runtime file");
-		const data = await validateExportCandidate(
-			request,
-			JSON.parse(result.stdout),
-		);
-		const fresh = () => {
-			assertFresh(snapshot);
-			source.verify();
-		};
-		publishExport(options.output, data, options.force, fresh);
-		console.log(
-			`✅ ${options.target.toUpperCase()} exported: ${options.output}\n   Size: ${(data.length / 1024).toFixed(1)} KB`,
-		);
-	} finally {
-		rmSync(session, { recursive: true, force: true });
-	}
+	const candidate = await source.invoke(request, dispatch.timeout ?? 240000);
+	const data = await validateExportCandidate(request, candidate);
+	publishExport(options.output, data, options.force, () => {
+		assertFresh(snapshot);
+		source.verify();
+	});
+	console.log(
+		`✅ ${options.target.toUpperCase()} exported: ${options.output}\n   Size: ${(data.length / 1024).toFixed(1)} KB`,
+	);
 }

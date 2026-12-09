@@ -57,6 +57,10 @@ const svg = opts("svg", "diagram.svg", "png"),
 	md = opts("md", "document.md", "docx", ["--toc", "--strip", "内部备注"]);
 const noAuth = run(["export", "svg", svg.input, "--to", "png"], 1);
 assert.match(noAuth.stderr, /explicitly authorize/);
+for (const command of ["export", "docx"]) {
+	assert.match(run([command, "--tool", "one", "--tool", "two", "--help"], 1).stderr, /duplicate option: --tool/);
+	assert.match(run([command, "--revision", "--help"], 1).stderr, /--revision requires a value/);
+}
 assert(!existsSync(join(root, ".aidlc")));
 for (const s of [
 	'<svg><image href="https://evil.invalid/a"/></svg>',

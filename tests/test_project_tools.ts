@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -13,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { sha256FileDigest } from "../core/tools/aidlc-digest.js";
 import { openDocumentTool } from "../core/tools/aidlc-document-tool.js";
+import { ProjectRevision } from "../core/tools/aidlc-project-revision.js";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "aidlc-project-assets-")));
 function write(file: string, value: unknown) {
@@ -169,7 +169,20 @@ lines.on('line', line => {
       },
     },
   });
-  write(".agents/tools/document/bin/render.cjs", "// pinned runtime");
+  const renderer = `const fs = require("node:fs");
+const { output } = require("./dependency.cjs");
+(async () => {
+  let body = "";
+  for await (const chunk of process.stdin) body += chunk;
+  const { change } = JSON.parse(body);
+  if (change === "extra") fs.writeFileSync("bin/extra.cjs", "");
+  if (change === "modified") fs.appendFileSync("bin/dependency.cjs", "\\n// modified");
+  if (change === "missing") fs.unlinkSync("bin/dependency.cjs");
+  console.log(JSON.stringify({ output }));
+  if (process.connected) process.disconnect();
+})().catch(error => { console.error(error); process.exit(1); });`;
+  write(".agents/tools/document/bin/render.cjs", renderer);
+  write(".agents/tools/document/bin/dependency.cjs", 'module.exports = { output: "pinned runtime" };');
   git("add", ".");
   git(
     "-c",
@@ -183,6 +196,11 @@ lines.on('line', line => {
     "assets",
   );
   const revision = git("rev-parse", "HEAD");
+  const pinned = new ProjectRevision(root, revision);
+  const rendererPath = ".agents/tools/document/bin/render.cjs";
+  const rendererBytes = Buffer.byteLength(renderer);
+  assert.equal(pinned.read(rendererPath, rendererBytes).toString(), renderer);
+  assert.throws(() => pinned.read(rendererPath, rendererBytes - 1), /Oversized pinned file/);
   write(refDir + "facts.md", "Local uncommitted edit");
   const args = ["policy", "--capability", "knowledge.policy", "--revision", revision];
   assert(!cli(["references", "catalog", ...args]).stdout.includes(chapter));
@@ -193,7 +211,12 @@ lines.on('line', line => {
     "export",
     "svg:png",
   );
-  assert.equal(source.read("bin/render.cjs").toString(), "// pinned runtime");
+  assert.equal(source.read("bin/render.cjs").toString(), renderer);
+  assert.deepEqual(await source.invoke({}, 5000), { output: "pinned runtime" });
+  for (const change of ["extra", "modified"]) {
+    await assert.rejects(() => source.invoke({ change }, 5000), /EXPORT_UNDECLARED_OUTPUT/);
+  }
+  await assert.rejects(() => source.invoke({ change: "missing" }, 5000), /EXPORT_PACKAGE_DRIFT/);
   write(".agents/tools/document/bin/render.cjs", "changed");
   assert.throws(source.verify, /trusted revision/);
   git("remote", "add", "origin", "https://example.org/shared.git");

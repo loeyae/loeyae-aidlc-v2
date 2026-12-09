@@ -34,12 +34,12 @@ export class ProjectRevision {
   }
 
   read(file: string, maxSize: number): Buffer {
-    const entry = this.git("ls-tree", "-z", this.revision, "--", file).toString();
+    const entry = this.git("ls-tree", "-lz", this.revision, "--", file).toString();
     const separator = entry.indexOf("\t");
-    const match = /^100(?:644|755) blob ([a-f0-9]+)$/.exec(entry.slice(0, separator));
+    const match = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)$/.exec(entry.slice(0, separator));
     if (!match || entry.slice(separator + 1) !== file + "\0")
       throw Error("Missing or non-regular pinned file: " + file);
-    if (Number(this.git("cat-file", "-s", match[1]).toString()) > maxSize)
+    if (Number(match[2]) > maxSize)
       throw Error("Oversized pinned file: " + file);
     return this.git("cat-file", "blob", match[1]);
   }

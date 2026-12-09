@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { InspectionReport } from "./docx/types";
 export type { InspectionReport } from "./docx/types";
 import { dispatchDocx } from "./aidlc-docx-dispatch";
+import { documentArgs, documentArgValue } from "./aidlc-document-tool.js";
 export async function inspectDocx(input: string): Promise<InspectionReport> {
 	return dispatchDocx({ command: "inspect", input });
 }
@@ -73,13 +74,6 @@ function docxPath(argument: string | undefined, label: string): string {
 	return path;
 }
 
-function optionValue(argv: string[], index: number, option: string): string {
-	const value = argv[index + 1];
-	if (!value || value.startsWith("--"))
-		throw new Error(`${option} requires a value`);
-	return value;
-}
-
 export function parseDocxArgs(argv: string[]): DocxOptions | undefined {
 	if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]))
 		return undefined;
@@ -112,7 +106,7 @@ export function parseDocxArgs(argv: string[]): DocxOptions | undefined {
 				if (seen.has(argument))
 					throw new Error(`duplicate option: ${argument}`);
 				seen.add(argument);
-				const value = optionValue(argv, index, argument);
+				const value = documentArgValue(argv, index);
 				index++;
 				if (argument === "--output") {
 					output = resolve(value);
@@ -160,7 +154,7 @@ export function parseDocxArgs(argv: string[]): DocxOptions | undefined {
 			if (argument === "--against") {
 				if (seen.has(argument)) throw new Error("duplicate option: --against");
 				seen.add(argument);
-				against = docxPath(optionValue(argv, index, argument), "--against");
+				against = docxPath(documentArgValue(argv, index), "--against");
 				index++;
 			} else if (argument === "--json") {
 				if (json) throw new Error("duplicate option: --json");
@@ -231,40 +225,26 @@ function printBeautifyHuman(report: {
 }
 
 async function main(): Promise<void> {
-	const raw = process.argv.slice(2),
-		args: string[] = [],
-		dispatch: Record<string, string> = {};
-	for (let i = 0; i < raw.length; i++) {
-		if (["--tool", "--revision", "--project"].includes(raw[i])) {
-			if (dispatch[raw[i]]) throw new Error("duplicate option: " + raw[i]);
-			dispatch[raw[i]] = optionValue(raw, i, raw[i]);
-			i++;
-		} else args.push(raw[i]);
-	}
+	const { args, dispatch } = documentArgs(process.argv.slice(2));
 	const options = parseDocxArgs(args);
 	if (!options) {
 		console.log(usage());
 		return;
 	}
+	const source = { project: dispatch["--project"], tool: dispatch["--tool"], revision: dispatch["--revision"] };
 	if (options.command === "inspect") {
-		const report = await dispatchDocx(options, {
-			project: dispatch["--project"],
-			tool: dispatch["--tool"], revision: dispatch["--revision"],
-		});
+		const report = await dispatchDocx(options, source);
 		if (options.json) console.log(JSON.stringify(report, null, 2));
 		else printHuman(report);
 		return;
 	}
-	const { validateDocxAgainst } = await import("./docx/beautify");
 	if (options.command === "beautify") {
-		const report = await dispatchDocx(options, {
-			project: dispatch["--project"],
-			tool: dispatch["--tool"], revision: dispatch["--revision"],
-		});
+		const report = await dispatchDocx(options, source);
 		if (options.json) console.log(JSON.stringify(report, null, 2));
 		else printBeautifyHuman(report);
 		return;
 	}
+	const { validateDocxAgainst } = await import("./docx/beautify");
 	const report = await validateDocxAgainst(options.output, options.against);
 	if (options.json) console.log(JSON.stringify(report, null, 2));
 	else {

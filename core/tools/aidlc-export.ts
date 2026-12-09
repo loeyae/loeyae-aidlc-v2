@@ -3,6 +3,7 @@
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dispatchDocumentExport } from "./aidlc-document-export.js";
+import { documentArgs, documentArgValue } from "./aidlc-document-tool.js";
 export { findBrowser } from "./aidlc-trusted-host.js";
 export interface ExportOptions {
   sourceKind: "md" | "svg";
@@ -60,12 +61,6 @@ return a non-zero exit status and never silently substitute another format.
 `;
 }
 
-function optionValue(args: string[], index: number, option: string): string {
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) throw new Error(`${option} requires a value`);
-  return value;
-}
-
 function finiteNumber(value: string, option: string, minimum: number, maximum: number): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < minimum || parsed > maximum) {
@@ -103,7 +98,7 @@ export function parseExportArgs(argv: string[]): ExportOptions | undefined {
     if (["--to", "--output", "--template", "--page-size", "--scale", "--width", "--dpi", "--background", "--browser"].includes(argument)) {
       if (seen.has(argument)) throw new Error(`duplicate option: ${argument}`);
       seen.add(argument);
-      const value = optionValue(argv, index, argument);
+      const value = documentArgValue(argv, index);
       index++;
       if (argument === "--to") target = value.toLowerCase();
       else if (argument === "--output") outputArgument = value;
@@ -118,7 +113,7 @@ export function parseExportArgs(argv: string[]): ExportOptions | undefined {
       else if (argument === "--background") background = value;
       else if (argument === "--browser") browserArgument = value;
     } else if (argument === "--strip" || argument === "--font-dir") {
-      const value = optionValue(argv, index, argument);
+      const value = documentArgValue(argv, index);
       index++;
       if (argument === "--strip") stripKeywords.push(value);
       else fontDirs.push(resolve(value));
@@ -176,14 +171,8 @@ export function parseExportArgs(argv: string[]): ExportOptions | undefined {
 
 
 async function main() {
-  const args = process.argv.slice(2), renderArgs: string[] = [], dispatch: Record<string,string> = {};
-  for (let i = 0; i < args.length; i++) {
-    if (["--tool", "--revision", "--project", "--project-id", "--stage", "--scope"].includes(args[i])) {
-      if (dispatch[args[i]]) throw new Error(`duplicate option: ${args[i]}`);
-      dispatch[args[i]] = optionValue(args, i, args[i]); i++;
-    } else renderArgs.push(args[i]);
-  }
-  const options = parseExportArgs(renderArgs);
+  const { args, dispatch } = documentArgs(process.argv.slice(2), ["--project-id", "--stage", "--scope"]);
+  const options = parseExportArgs(args);
   if (!options) { console.log(usage()); return; }
   await dispatchDocumentExport(options, {
     project: resolve(dispatch["--project"] || process.env.AIDLC_EXPORT_PROJECT || process.cwd()),

@@ -9,18 +9,14 @@
  *   - steering/ files are loaded by agent on-demand via file reads
  */
 
-import type { HarnessManifest } from "../../scripts/manifest-types.ts";
+import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
 
 const manifest: HarnessManifest = {
   name: "kiro-crew",
   harnessDir: "skills/loeyae-aidlc",
   skillEntryPath: "skills/loeyae-aidlc/SKILL.md",
 
-  coreDirs: [
-    { src: "tools", dst: "tools" },
-    { src: "knowledge", dst: "knowledge" },
-    { src: "skills", dst: "skills" },
-  ],
+  coreDirs,
 
   harnessFiles: [
     { src: "skills/loeyae-aidlc/question-rendering.md", dst: "question-rendering.md" },

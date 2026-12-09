@@ -360,6 +360,22 @@ function queryWindowsRegistry(args: string[]): string | undefined {
 
 let registeredWindowsApplicationsCache: WindowsApplicationRoot[] | undefined;
 
+function* windowsUninstallEntries(names: readonly string[], registryQuery: WindowsRegistryQuery) {
+  const matchingKeys = new Map<string, string>();
+  for (const registryRoot of WINDOWS_UNINSTALL_REGISTRY_ROOTS) {
+    for (const registryView of WINDOWS_REGISTRY_VIEWS) {
+      for (const name of names) {
+        const output = registryQuery(["query", registryRoot, "/s", "/f", name, "/d", registryView]);
+        if (output) for (const key of windowsRegistryKeys(output)) matchingKeys.set(`${registryView}:${key}`, registryView);
+      }
+    }
+  }
+  for (const [identity, registryView] of matchingKeys) {
+    const output = registryQuery(["query", identity.slice(registryView.length + 1), registryView]);
+    if (output) yield output;
+  }
+}
+
 function registeredWindowsApplicationRoots(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
@@ -377,20 +393,8 @@ function registeredWindowsApplicationRoots(
     }
   }
 
-  const matchingKeys = new Map<string, string>();
-  for (const registryRoot of WINDOWS_UNINSTALL_REGISTRY_ROOTS) {
-    for (const registryView of WINDOWS_REGISTRY_VIEWS) {
-      for (const productName of ["WorkBuddy", "CodeBuddy"]) {
-        const output = registryQuery(["query", registryRoot, "/s", "/f", productName, "/d", registryView]);
-        if (!output) continue;
-        for (const key of windowsRegistryKeys(output)) matchingKeys.set(`${registryView}:${key}`, registryView);
-      }
-    }
-  }
-  for (const [identity, registryView] of matchingKeys) {
-    const key = identity.slice(registryView.length + 1);
-    const output = registryQuery(["query", key, registryView]);
-    if (output) roots.push(...rootsFromRegistryValues(output, env));
+  for (const output of windowsUninstallEntries(["WorkBuddy", "CodeBuddy"], registryQuery)) {
+    roots.push(...rootsFromRegistryValues(output, env));
   }
 
   const discovered = uniqueWindowsApplicationRoots(roots);
@@ -433,20 +437,7 @@ export function windowsDesktopHostPaths(
     }
   }
 
-  const matchingKeys = new Map<string, string>();
-  for (const registryRoot of WINDOWS_UNINSTALL_REGISTRY_ROOTS) {
-    for (const registryView of WINDOWS_REGISTRY_VIEWS) {
-      for (const displayName of descriptor.displayNames) {
-        const output = registryQuery(["query", registryRoot, "/s", "/f", displayName, "/d", registryView]);
-        if (!output) continue;
-        for (const key of windowsRegistryKeys(output)) matchingKeys.set(`${registryView}:${key}`, registryView);
-      }
-    }
-  }
-  for (const [identity, registryView] of matchingKeys) {
-    const key = identity.slice(registryView.length + 1);
-    const output = registryQuery(["query", key, registryView]);
-    if (!output) continue;
+  for (const output of windowsUninstallEntries(descriptor.displayNames, registryQuery)) {
     const displayName = windowsRegistryValues(output).get("displayname");
     if (matchesDisplayName(displayName, descriptor.displayNames)) {
       roots.push(...registryRootPaths(output, env));

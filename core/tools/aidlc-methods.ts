@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const commonRulesPath = "knowledge/protocols/host-execution.md";
-const commonRulePreamble = "未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。";
+const methodPreambles = /^<!-- aidlc:standalone -->[^\r\n]*(?:\r?\n){1,2}|^未加载时先读\[共用规则\]\(\.\.\/\.\.\/knowledge\/protocols\/host-execution\.md\)，已加载则复用。\r?\n\r?\n/gm;
 const usage = "methods [read <method-id> | load <method-id> [--rules-loaded]]";
 
 export function methodCatalog() {
@@ -29,24 +29,19 @@ export function readMethod(id: string) {
 export function loadMethod(id: string, rulesLoaded = false) {
   const method = methodSource(id);
   // Directly discovered SKILL files carry lookup instructions. The bundle already did that work.
-  method.content = method.content
-    .replace(/^<!-- aidlc:standalone -->[^\r\n]*(?:\r?\n){1,2}/m, "")
-    .replace(commonRulePreamble + "\r\n\r\n", "")
-    .replace(commonRulePreamble + "\n\n", "");
+  method.content = method.content.replace(methodPreambles, "");
   if (rulesLoaded) return { method };
   return { commonRules: { source: commonRulesPath, content: readFileSync(resolve(root, commonRulesPath), "utf8") }, method };
 }
 
 export function runMethodsCli(args: string[]) {
   if (!args.length || (args.length === 1 && args[0] === "--help")) { console.log(JSON.stringify(methodCatalog(), null, 2)); return; }
-  const [command, id, ...options] = args;
-  if (command === "read" && id && options.length === 0) {
-    console.log(readMethod(id));
-    return;
-  }
-  if (command === "load" && id && (options.length === 0 || (options.length === 1 && options[0] === "--rules-loaded"))) {
-    console.log(JSON.stringify(loadMethod(id, options.length === 1)));
-    return;
+  const [command, id, option] = args;
+  if (id && args.length <= 3) {
+    if (command === "read" && option === undefined) return console.log(readMethod(id));
+    if (command === "load" && (option === undefined || option === "--rules-loaded")) {
+      return console.log(JSON.stringify(loadMethod(id, option === "--rules-loaded")));
+    }
   }
   throw Error(usage);
 }

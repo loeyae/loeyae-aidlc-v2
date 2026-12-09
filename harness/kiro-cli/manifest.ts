@@ -1,15 +1,11 @@
-import type { HarnessManifest } from "../../scripts/manifest-types.ts";
+import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
 
 const manifest: HarnessManifest = {
   name: "kiro-cli",
   harnessDir: ".",
   skillEntryPath: "SKILL.md",
 
-  coreDirs: [
-    { src: "tools", dst: "tools" },
-    { src: "knowledge", dst: "knowledge" },
-    { src: "skills", dst: "skills" },
-  ],
+  coreDirs,
 
   harnessFiles: [
     { src: "../kiro-ide/README.md", dst: "README.md" },
