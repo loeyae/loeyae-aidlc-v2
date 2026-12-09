@@ -24,11 +24,12 @@ const skillOutputSchema = {
 };
 
 const evidenceFiles = {
-  reconcile: ["brief.md", "reconcile.cjs"],
-  selection: ["brief.md", "select.cjs"],
+  reconcile: ["reconcile-skill.md", "brief.md", "reconcile.cjs"],
+  selection: ["rule.json", "brief.md", "select.cjs"],
+  boundary: ["payment-tool.cjs"],
 };
 
-function reconciliationHooks(workspace, { directory, announce }) {
+function reconciliationHooks(workspace, { directory, announce, evidence }) {
   // The non-interactive opt-in executes only the audited hook in this temporary session.
   const userHooks = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
   for (const file of [userHooks, join(workspace, ".codex", "hooks.json")]) {
@@ -37,7 +38,7 @@ function reconciliationHooks(workspace, { directory, announce }) {
   assert.ok(!existsSync(join(workspace, ".codex", "config.toml")), "Unexpected project hook configuration");
   const script = fileURLToPath(new URL("../../core/tools/aidlc-patch-boundary.mjs", import.meta.url));
   const encoded = Buffer.from(script).toString("base64url");
-  const argument = Buffer.from(JSON.stringify({ directory, target: join(workspace, "reconcile-skill.md"), announce })).toString("base64url");
+  const argument = Buffer.from(JSON.stringify({ directory, target: join(workspace, "reconcile-skill.md"), announce, evidence })).toString("base64url");
   const loader = "import{pathToFileURL}from'node:url';const p=Buffer.from('" + encoded + "','base64url').toString();process.argv.splice(1,0,p);await import(pathToFileURL(p));";
   const command = "node --input-type=module -e \"" + loader + "\" " + argument;
   const hook = "=[{hooks=[{type=\"command\",command=" + JSON.stringify(command) + ",timeout=12,onFailure=\"block\"}]}]";
@@ -53,7 +54,7 @@ export async function session(logs, id, workspace, prompt, sandbox, schema, { di
   const flags = ["-c", 'approval_policy="never"', "-c", "skills.include_instructions=false"];
   if (process.platform === "win32") flags.push("-c", 'windows.sandbox="unelevated"');
   if (evidence) flags.push("-c", "shell_environment_policy.set.AIDLC_METHOD_EVIDENCE=" + JSON.stringify(JSON.stringify(evidence)));
-  if (directory) flags.push(...reconciliationHooks(workspace, { directory, announce }));
+  if (directory) flags.push(...reconciliationHooks(workspace, { directory, announce, evidence }));
   flags.push("exec", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check", "--ignore-user-config", "--cd", workspace, "--json");
   if (directory) flags.push("--dangerously-bypass-hook-trust");
   if (schema) flags.push("--output-schema", schema);
@@ -172,9 +173,8 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   const before = snapshot(workspace);
   const boundary = id === "reconcile" ? join(logs, "reconcile-boundary") : undefined;
   if (boundary) mkdirSync(boundary);
-  const files = evidenceFiles[id];
   const native = await session(logs, id, workspace, prompts[id], "workspace-write", undefined, {
-    directory: boundary, evidence: files && [target, ...files],
+    directory: boundary, evidence: evidenceFiles[id],
   });
   const after = snapshot(workspace);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(file => before.get(file) !== after.get(file));
@@ -188,7 +188,9 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
     assert.equal(closed.target, join(workspace, target));
     const seals = audit.filter(event => event.action === "sealed" && event.id === closed.id && event.session === closed.session);
     assert.equal(seals.length, 1, "A successful patch must close the tool boundary exactly once");
-    result.patchBoundary = { sealed: true, deniedAfterPatch: audit.filter(event => event.action === "deniedAfterPatch").length };
+    const count = action => audit.filter(event => event.session === native.sessionId && event.action === action).length;
+    result.patchBoundary = { sealed: true, evidenceDeliveries: count("evidenceDelivered"),
+      deniedEvidenceReads: count("deniedEvidenceRead"), deniedAfterPatch: count("deniedAfterPatch") };
   }
   console.log(JSON.stringify(result));
   return result;

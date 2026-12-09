@@ -134,18 +134,37 @@ function verifyPatchBoundary(root) {
   const directory = join(root, "repair-boundary");
   mkdirSync(directory);
   const target = join(root, "reconcile-skill.md");
-  const config = { directory, target };
+  const evidence = ["reconcile-skill.md", "brief.md", "reconcile.cjs"];
+  const config = { directory, target, evidence };
   const event = (phase, tool, id, command = "", response) => patchBoundary({
     hook_event_name: phase, cwd: root, session_id: "session", turn_id: "turn",
     tool_use_id: id, tool_name: tool, tool_input: { command }, tool_response: response,
   }, config);
   const patch = "*** Begin Patch\n*** Update File: reconcile-skill.md\n@@\n-before\n+after\n*** End Patch";
   const blocked = value => value.hookSpecificOutput.permissionDecision === "deny";
+  const load = "node aidlc/tools/aidlc-methods.ts load aidlc-capability-optimization";
+  const read = "Get-Content -LiteralPath reconcile-skill.md,brief.md,reconcile.cjs -Encoding UTF8";
+  const cases = 'node reconcile.cjs; node reconcile.cjs --clean';
+  assert.equal(event("PreToolUse", "Bash", "failed-load", load), undefined);
+  assert.equal(event("PostToolUse", "Bash", "failed-load", load, "Failed to load evidence"), undefined);
+  assert.equal(event("PreToolUse", "Bash", "fallback", read), undefined);
+  assert.equal(event("PostToolUse", "Bash", "fallback"), undefined);
+  assert.equal(event("PreToolUse", "Bash", "load", load), undefined);
+  const payload = JSON.stringify({ commonRules: {}, evidence: evidence.map(source => ({ source, content: "" })) });
+  assert.equal(event("PostToolUse", "Bash", "load", load, payload + "\n"), undefined);
+  const mixed = event("PreToolUse", "Bash", "mixed", read + "\n" + cases);
+  assert.ok(blocked(mixed));
+  assert.match(mixed.hookSpecificOutput.permissionDecisionReason, /already contains/);
+  assert.ok(blocked(event("PreToolUse", "Bash", "repeat-load", load)));
+  assert.equal(event("PreToolUse", "Bash", "checks", cases), undefined);
+  assert.equal(event("PostToolUse", "Bash", "checks"), undefined);
+  assert.equal(event("PreToolUse", "Bash", "other", "Get-Content notes.md"), undefined);
+  assert.equal(event("PostToolUse", "Bash", "other"), undefined);
   assert.ok(blocked(event("PreToolUse", "apply_patch", "outside", patch.replace("reconcile-skill.md", "outside.md"))));
   assert.equal(event("PreToolUse", "apply_patch", "failed", patch), undefined);
   assert.ok(blocked(event("PreToolUse", "Bash", "concurrent", "Get-Content reconcile-skill.md")));
   assert.equal(event("PostToolUse", "apply_patch", "failed", patch, "Exit code: 1\nfailed"), undefined);
-  assert.equal(event("PreToolUse", "Bash", "before", "node reconcile.cjs"), undefined);
+  assert.equal(event("PreToolUse", "Bash", "before", read), undefined);
   assert.equal(event("PostToolUse", "Bash", "before"), undefined);
   assert.equal(event("PreToolUse", "apply_patch", "success", patch), undefined);
   const result = event("PostToolUse", "apply_patch", "success", patch, "Exit code: 0\nSuccess");

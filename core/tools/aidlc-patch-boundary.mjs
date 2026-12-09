@@ -1,6 +1,6 @@
 /** Session-local Codex hooks for a repair whose successful patch ends tool use. */
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const sealedReason = "The authorized patch succeeded. Report from the patch and existing evidence. Further tool calls are closed.";
@@ -15,11 +15,36 @@ function isTargetPatch({ cwd, tool_name, tool_input }, target) {
   return process.platform === "win32" ? file.toLowerCase() === target.toLowerCase() : file === target;
 }
 
-export function patchBoundary(event, { directory, target, announce = true }) {
+const methodLoad = /\baidlc-methods\.ts["']?\s+load\b/i;
+const directRead = /(?:^|[;&|\r\n(])\s*(?:get-content|gc|cat|type)\b([^;&|\r\n]*)/gi;
+
+function readsEvidence(command, sources) {
+  const names = sources.map(path => basename(path).toLowerCase());
+  return [...command.matchAll(directRead)].some(([, args]) => {
+    const tokens = args.toLowerCase().split(/[\s"'(),\\/]+/);
+    return names.some(name => tokens.includes(name));
+  });
+}
+
+function includesEvidence(response, sources) {
+  const line = typeof response === "string" && response.trim().split(/\r?\n/)
+    .find(value => value.startsWith('{"commonRules":') || value.startsWith('{"method":'));
+  if (!line) return false;
+  try {
+    const { evidence } = JSON.parse(line);
+    return Array.isArray(evidence) && sources.every(source => evidence.some(file =>
+      file?.source === source && typeof file.content === "string"));
+  } catch {
+    return false;
+  }
+}
+
+export function patchBoundary(event, { directory, target, announce = true, evidence = [] }) {
   const { hook_event_name: phase, session_id: session, turn_id: turn, tool_use_id: id, tool_name: tool } = event;
   if (!session || !turn || !id || !tool) throw Error("Missing Codex tool identity");
   const closed = join(directory, "closed.json");
   const active = join(directory, "active.json");
+  const delivered = join(directory, "evidence-delivered");
   const audit = (action, reason) => appendFileSync(join(directory, "audit.jsonl"), JSON.stringify({ action, session, turn, id, tool, reason }) + "\n");
   const deny = (reason, action = "denied") => { audit(action, reason); return denied(reason); };
 
@@ -27,8 +52,11 @@ export function patchBoundary(event, { directory, target, announce = true }) {
     if (existsSync(closed)) return deny(sealedReason, "deniedAfterPatch");
     const patch = isTargetPatch(event, target);
     if (tool === "apply_patch" && !patch) return deny("Only an update to the authorized target is allowed in this repair.");
+    const command = tool === "Bash" ? event.tool_input?.command : undefined;
+    const inScope = evidence.length > 0 && typeof command === "string";
+    const loadsEvidence = inScope && methodLoad.test(command);
     try {
-      writeFileSync(active, JSON.stringify({ session, turn, id, patch }), { flag: "wx" });
+      writeFileSync(active, JSON.stringify({ session, turn, id, patch, loadsEvidence }), { flag: "wx" });
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
       return deny("Wait for the current repair tool to complete before another tool call.");
@@ -37,6 +65,10 @@ export function patchBoundary(event, { directory, target, announce = true }) {
       unlinkSync(active);
       return deny(sealedReason, "deniedAfterPatch");
     }
+    if (inScope && (loadsEvidence || readsEvidence(command, evidence)) && existsSync(delivered)) {
+      unlinkSync(active);
+      return deny("The method output already contains the requested evidence. Use it and run the original checks directly.", "deniedEvidenceRead");
+    }
     return;
   }
 
@@ -44,6 +76,10 @@ export function patchBoundary(event, { directory, target, announce = true }) {
   const pending = JSON.parse(readFileSync(active, "utf8"));
   if (pending.session !== session || pending.turn !== turn || pending.id !== id) throw Error("Unmatched repair tool completion");
   if (!pending.patch) {
+    if (pending.loadsEvidence && includesEvidence(event.tool_response, evidence)) {
+      writeFileSync(delivered, "", { flag: "wx" });
+      audit("evidenceDelivered");
+    }
     unlinkSync(active);
     return;
   }
@@ -52,6 +88,7 @@ export function patchBoundary(event, { directory, target, announce = true }) {
   if (!status) throw Error("Unknown patch result; further tool calls remain closed");
   if (Number(status[1]) !== 0) {
     audit("patchFailed");
+    if (existsSync(delivered)) unlinkSync(delivered);
     unlinkSync(active);
     return;
   }
