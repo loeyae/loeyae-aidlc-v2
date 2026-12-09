@@ -23,6 +23,11 @@ const skillOutputSchema = {
   additionalProperties: false,
 };
 
+const evidenceFiles = {
+  reconcile: ["brief.md", "reconcile.cjs"],
+  selection: ["brief.md", "select.cjs"],
+};
+
 function reconciliationHooks(workspace, { directory, announce }) {
   // The non-interactive opt-in executes only the audited hook in this temporary session.
   const userHooks = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
@@ -41,15 +46,16 @@ function reconciliationHooks(workspace, { directory, announce }) {
     "-c", "hooks.PreToolUse" + hook, "-c", "hooks.PostToolUse" + hook];
 }
 
-export async function session(logs, id, workspace, prompt, sandbox, schema, boundary) {
+export async function session(logs, id, workspace, prompt, sandbox, schema, { directory, announce, evidence } = {}) {
   const executable = process.env.AIDLC_CODEX_EXECUTABLE || (process.platform === "win32" ? "codex.exe" : "codex");
   const logBase = join(logs, id);
   const stream = `${logBase}.jsonl`;
   const flags = ["-c", 'approval_policy="never"', "-c", "skills.include_instructions=false"];
   if (process.platform === "win32") flags.push("-c", 'windows.sandbox="unelevated"');
-  if (boundary) flags.push(...reconciliationHooks(workspace, boundary));
+  if (evidence) flags.push("-c", "shell_environment_policy.set.AIDLC_METHOD_EVIDENCE=" + JSON.stringify(JSON.stringify(evidence)));
+  if (directory) flags.push(...reconciliationHooks(workspace, { directory, announce }));
   flags.push("exec", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check", "--ignore-user-config", "--cd", workspace, "--json");
-  if (boundary) flags.push("--dangerously-bypass-hook-trust");
+  if (directory) flags.push("--dangerously-bypass-hook-trust");
   if (schema) flags.push("--output-schema", schema);
   const stdout = openSync(stream, "wx");
   const stderr = openSync(`${logBase}.stderr.log`, "wx");
@@ -166,7 +172,10 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   const before = snapshot(workspace);
   const boundary = id === "reconcile" ? join(logs, "reconcile-boundary") : undefined;
   if (boundary) mkdirSync(boundary);
-  const native = await session(logs, id, workspace, prompts[id], "workspace-write", undefined, boundary && { directory: boundary });
+  const files = evidenceFiles[id];
+  const native = await session(logs, id, workspace, prompts[id], "workspace-write", undefined, {
+    directory: boundary, evidence: files && [target, ...files],
+  });
   const after = snapshot(workspace);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(file => before.get(file) !== after.get(file));
   const loads = instructionLoads(native.commands, methodId);

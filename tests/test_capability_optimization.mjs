@@ -12,9 +12,11 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const { cases, brief, handoff } = JSON.parse(readFileSync(new URL("fixtures/capability-optimization.json", import.meta.url)));
 const methodId = "aidlc-capability-optimization";
 const loader = ["aidlc/tools/aidlc-methods.ts", "load", methodId];
-function node(cwd, ...args) {
+const node = (cwd, ...args) => runNode(cwd, args);
+
+function runNode(cwd, args, env) {
   return new Promise((done, reject) => {
-    execFile(process.execPath, args, { cwd, encoding: "utf8", timeout: 20000, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 20000, windowsHide: true }, (error, stdout, stderr) => {
       if (error && (error.signal || typeof error.code !== "number")) {
         reject(error);
         return;
@@ -152,6 +154,20 @@ function verifyPatchBoundary(root) {
   assert.ok(blocked(event("PreToolUse", "apply_patch", "again", patch)));
 }
 
+async function checkMethodEvidence(path) {
+  const files = ["payment-tool.cjs", "release-rule.md"];
+  const load = names => runNode(path, loader, { ...process.env, AIDLC_METHOD_EVIDENCE: JSON.stringify(names) });
+  const complete = await load([...files, files[0]]);
+  assert.equal(complete.status, 0, complete.err);
+  const original = await node(path, ...loader);
+  const { evidence, ...bundle } = JSON.parse(complete.out);
+  assert.deepEqual(bundle, JSON.parse(original.out));
+  assert.deepEqual(evidence, files.map(source => ({ source, content: readFileSync(join(path, source), "utf8") })));
+  const escaped = await load(["../outside.md"]);
+  assert.notEqual(escaped.status, 0);
+  assert.match(escaped.err, /outside the workspace/);
+}
+
 async function verifyFixtures(root) {
   verifyPatchBoundary(root);
   verifyTraceChecks();
@@ -162,7 +178,9 @@ async function verifyFixtures(root) {
     "tool-missing", "tool-through-release", "workflow-invalid", "rule-docs", "rule-near-prefix",
   ]);
   assert.deepEqual(repaired.filter(row => !row.passed), []);
-  await checkStandalone(originals(join(root, "assessment"), { boundary: true, standalone: true }).payments);
+  const assessment = originals(join(root, "assessment"), { boundary: true, standalone: true }).payments;
+  await checkStandalone(assessment);
+  await checkMethodEvidence(assessment);
   console.log(`Command oracle: ${baseline.filter(row => !row.passed).length} expected baseline failures; ${repaired.length}/${repaired.length} known repair checks passed`);
 }
 
