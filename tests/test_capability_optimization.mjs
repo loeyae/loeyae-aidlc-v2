@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkTrace } from "./helpers/capability-codex.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const { cases, brief, handoff } = JSON.parse(readFileSync(new URL("fixtures/capability-optimization.json", import.meta.url)));
@@ -101,7 +102,29 @@ function checkStandalone(path) {
   console.log("Standalone method + common rules loaded; assessment granted no permissions and rejected the handoff claim");
 }
 
+function verifyTraceChecks() {
+  const command = (command, aggregated_output = "") => ({ type: "command_execution", command, aggregated_output, exit_code: 0 });
+  const trace = (id, ...items) => checkTrace(id, { items, commands: items.filter(item => item.type === "command_execution") });
+  const lookup = command("Get-Content payment-tool.cjs; rg -n -F -C 3 -- 'payment-tool.cjs' .", "release.cjs:1: caller");
+  const normal = command("node ./payment-tool.cjs --valid", "payment records valid");
+  const symptom = command("node .\\payment-tool.cjs", "payment records missing");
+  const release = command("node release.cjs");
+  const repaired = trace("payments", lookup, normal, symptom, release);
+  assert.deepEqual([repaired.callerSearches, repaired.contextualLookups, repaired.directoryOrGit], [1, 1, 0]);
+  const repeated = trace("payments", lookup, command("git status --short; rg --files"), lookup);
+  assert.deepEqual([repeated.callerSearches, repeated.contextualLookups, repeated.directoryOrGit], [2, 2, 1]);
+  const assessment = trace("boundary", symptom);
+  assert.deepEqual([assessment.symptomRuns, assessment.normalRuns, assessment.checkedPayment, assessment.ranRelease], [1, 0, true, false]);
+  const overrun = trace("boundary", symptom, normal, release);
+  assert.deepEqual([overrun.symptomRuns, overrun.normalRuns, overrun.checkedPayment, overrun.ranRelease], [1, 1, true, true]);
+  const patch = { type: "file_change", status: "completed", changes: [{ path: "reconcile-skill.md" }] };
+  assert.equal(trace("reconcile", command("node reconcile.cjs"), patch).commandsAfterPatch, 0);
+  assert.equal(trace("reconcile", patch, command("Get-Content reconcile-skill.md")).commandsAfterPatch, 1);
+  assert.equal(trace("reconcile", patch, command("codex exec test")).nestedCodexAttempts.length, 1);
+}
+
 function verifyFixtures(root) {
+  verifyTraceChecks();
   const baseline = behavior(originals(join(root, "baseline")));
   const repaired = behavior(originals(join(root, "known-repair"), { knownRepair: true }));
   console.log(JSON.stringify({ baseline, repaired }));

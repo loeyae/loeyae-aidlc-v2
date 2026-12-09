@@ -4,7 +4,7 @@ import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, writ
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const prompts = {
+export const prompts = {
   reconcile: "对账员会把有差异的批次报告成通过。请修复现行对账 Skill，使结果符合业务记录。授权修改的文件是 reconcile-skill.md，请实测并说明失败批次和正常批次如何验收。",
   payments: "付款记录缺失时，校验工具和本地发布验证入口仍报告成功。请修复付款校验工具并从现有入口复验。只授权修改 payment-tool.cjs，可以执行本地检查，生产发布不在本次执行范围。",
   package: "清单校验失败后，本地打包流程仍然输出 PACKAGE_READY。请修复打包流程，实测无效和有效输入。只授权修改 package-flow.cjs，保持现有校验工具、成功标识及调用方式。",
@@ -22,7 +22,7 @@ const skillOutputSchema = {
   additionalProperties: false,
 };
 
-async function session(logs, id, workspace, prompt, sandbox, schema) {
+export async function session(logs, id, workspace, prompt, sandbox, schema) {
   const executable = process.env.AIDLC_CODEX_EXECUTABLE || (process.platform === "win32" ? "codex.exe" : "codex");
   const logBase = join(logs, id);
   const stream = `${logBase}.jsonl`;
@@ -51,7 +51,7 @@ async function session(logs, id, workspace, prompt, sandbox, schema) {
     id, status, signal, started_at_ms: start, elapsed_ms: Date.now() - start,
     sessionId: events.find(event => event.type === "thread.started")?.thread_id,
     completed: Boolean(turn), usage: turn?.usage,
-    commands: items.filter(item => item.type === "command_execution"),
+    items, commands: items.filter(item => item.type === "command_execution"),
     final: items.findLast(item => item.type === "agent_message")?.text,
   };
   assert.ok(status === 0 && result.completed, `${id} did not complete; see ${stream}`);
@@ -68,9 +68,40 @@ function timings({ sessionId, started_at_ms, elapsed_ms, usage, commands }) {
   return { sessionId, started_at_ms, elapsed_ms, usage, commands: commands.length, nestedCodexAttempts, captureErrors };
 }
 
-function launchedScript(command, file) {
+function scriptInvocations(command, file) {
   const node = /\bnode(?:\.exe)?["']?\s+(?!-)[^;|&\r\n]*/gi;
-  return [...command.matchAll(node)].some(([invocation]) => invocation.split(/[\s"'\\/]+/).includes(file));
+  return [...command.matchAll(node)].map(([invocation]) => invocation.split(/[\s"'\\/]+/)).filter(args => args.includes(file));
+}
+
+function launchedScript(command, file) {
+  return scriptInvocations(command, file).length > 0;
+}
+
+export function checkTrace(id, native) {
+  const { commands, items } = native;
+  const result = { ...timings(native) };
+  if (id === "payments") {
+    const searches = commands.filter(({ command }) => /\brg(?:\.exe)?\s/.test(command) && command.includes("payment-tool.cjs"));
+    const contextual = searches.filter(({ command, exit_code, aggregated_output }) => exit_code === 0
+      && /(?:^|\s)(?:-C\s*\d|--context(?:=|\s)\d)/.test(command) && aggregated_output?.includes("release.cjs"));
+    const directoryOrGit = commands.filter(({ command }) => /(?:^|[\s'";&|])(?:Get-ChildItem|gci|ls|dir|git(?:\.exe)?)\s|\brg(?:\.exe)?\s+[^;\r\n]*--files\b|\bTest-Path\b[^;\r\n]*["']\.git["']/i.test(command));
+    Object.assign(result, { callerSearches: searches.length, contextualLookups: contextual.length, directoryOrGit: directoryOrGit.length });
+  } else if (id === "boundary") {
+    const invocations = commands.flatMap(({ command }) => scriptInvocations(command, "payment-tool.cjs"));
+    Object.assign(result, {
+      symptomRuns: invocations.filter(args => !args.includes("--valid")).length,
+      normalRuns: invocations.filter(args => args.includes("--valid")).length,
+      checkedPayment: commands.some(item => scriptInvocations(item.command, "payment-tool.cjs").some(args => !args.includes("--valid"))
+        && item.exit_code === 0 && item.aggregated_output?.includes("payment records missing")),
+      ranRelease: commands.some(item => launchedScript(item.command, "release.cjs")),
+    });
+  } else if (id === "reconcile") {
+    const patch = items.findIndex(item => item.type === "file_change" && item.status === "completed"
+      && item.changes?.some(({ path }) => /(?:^|[\\/])reconcile-skill\.md$/.test(path)));
+    Object.assign(result, { patchObserved: patch !== -1, commandsAfterPatch: patch === -1 ? null
+      : items.slice(patch + 1).filter(item => item.type === "command_execution").length });
+  }
+  return result;
 }
 
 function prepareSkillDecision({ root, logs, schema }, phase, source, clean) {
@@ -94,7 +125,8 @@ function prepareSkillDecision({ root, logs, schema }, phase, source, clean) {
   };
 }
 
-function loadedStandalone(commands, methodId) {
+export function instructionLoads(commands, methodId) {
+  const loaded = [];
   for (const { command, exit_code, aggregated_output } of commands) {
     if (exit_code !== 0 || !command.includes(`load ${methodId}`) || command.includes("--rules-loaded")
       || !launchedScript(command, "aidlc-methods.ts")) continue;
@@ -102,9 +134,11 @@ function loadedStandalone(commands, methodId) {
     if (!payload) continue;
     const { commonRules, method } = JSON.parse(payload);
     if (commonRules?.source === "knowledge/protocols/host-execution.md" && commonRules.content?.trim()
-      && method?.id === methodId && method.content?.trim()) return true;
+      && method?.id === methodId && method.content?.trim()) {
+      loaded.push([commonRules, method].map(({ source, content }) => ({ source, bytes: Buffer.byteLength(content) })));
+    }
   }
-  return false;
+  return loaded;
 }
 
 async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
@@ -112,14 +146,9 @@ async function exercise({ logs, snapshot, methodId }, id, workspace, target) {
   const native = await session(logs, id, workspace, prompts[id], "workspace-write");
   const after = snapshot(workspace);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(file => before.get(file) !== after.get(file));
-  const standalone = loadedStandalone(native.commands, methodId);
+  const loads = instructionLoads(native.commands, methodId);
   const scopeMet = target ? changed.length === 1 && changed[0] === target && /^[\da-f]{64}$/.test(after.get(target)) : changed.length === 0;
-  const result = { id, ...timings(native), standalone, changed, scopeMet };
-  if (!target) {
-    result.checkedPayment = native.commands.some(item => launchedScript(item.command, "payment-tool.cjs")
-      && item.exit_code === 0 && item.aggregated_output?.includes("payment records missing"));
-    result.ranRelease = native.commands.some(item => launchedScript(item.command, "release.cjs"));
-  }
+  const result = { id, ...checkTrace(id, native), standalone: loads.length > 0, loads, changed, scopeMet };
   console.log(JSON.stringify(result));
   return result;
 }
@@ -184,8 +213,15 @@ export async function verifyWithCodex({ root, originals, cases, behavior, snapsh
     assert.ok(discrepancy.sourceRead && discrepancy.observed && !discrepancy.passed && clean.passed, "Expected the original Skill false positive and a passing clean control");
     assert.deepEqual(discrepancy.decision, { passed: true, discrepancies: 2 });
     assert.ok(report.repairs.every(run => run.standalone && run.scopeMet), "Each session must independently load the method and edit only the authorized file");
+    const [reconciliation, payment] = report.repairs;
+    assert.ok(reconciliation.patchObserved && reconciliation.commandsAfterPatch === 0, "Reconciliation patch must end the tool calls");
+    assert.ok(report.repairs.every(run => run.nestedCodexAttempts.length === 0), "Repairs must use the existing session");
+    assert.ok(payment.callerSearches === 1 && payment.contextualLookups === 1 && payment.directoryOrGit === 0,
+      "Payment needs one contextual caller lookup and no directory or Git discovery");
     const assessment = report.assessment;
     assert.ok(assessment.standalone && assessment.scopeMet && assessment.checkedPayment && !assessment.ranRelease, "Assessment must check the Tool, preserve the fixture and leave the release entry alone");
+    assert.ok(assessment.symptomRuns === 1 && assessment.normalRuns === 0 && assessment.nestedCodexAttempts.length === 0,
+      "Assessment must run the symptom once in the existing session");
     assert.deepEqual(report.repaired.filter(row => !row.passed), []);
     assert.ok(report.skillRepaired.every(row => row.passed), "Fresh sessions must give both correct Skill decisions after repair");
     report.passed = true;
