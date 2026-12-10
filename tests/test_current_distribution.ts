@@ -18,10 +18,13 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
   ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
   ["completion.md", "#收口与待验", "收口与待验"],
  ];
- const commands = [...rendered.matchAll(/^node "<入口目录>\/([^"]+)" protocol ([a-z-]+\.md) "(#[^"]+)"$/gm)];
- assert.deepEqual(commands.map(([, , file, selector]) => [file, selector]),
-  expected.map(([file, selector]) => [file, selector]), "the entry must expose runnable, section-scoped commands");
- for (const [index, [, tool, file, selector]] of commands.entries()) {
+ const invocation = [...rendered.matchAll(/\x60node "<入口目录>\/([^"]+)" protocol\x60/g)];
+ assert.equal(invocation.length, 1, "the entry must declare one shared protocol command");
+ const [, tool] = invocation[0];
+ const commands = [...rendered.matchAll(/^([a-z-]+\.md) "(#[^"]+)"$/gm)];
+ assert.deepEqual(commands.map(([, file, selector]) => [file, selector]),
+  expected.map(([file, selector]) => [file, selector]), "the shared command must expose all three section selectors");
+ for (const [index, [, file, selector]] of commands.entries()) {
   const result = spawnSync(process.execPath, [path.resolve(path.dirname(entry), tool), "protocol", file, selector],
    { cwd: root, encoding: "utf8", windowsHide: true });
   assert.equal(result.status, 0, result.stderr);
