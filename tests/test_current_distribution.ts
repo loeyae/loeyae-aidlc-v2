@@ -10,6 +10,26 @@ const sourceRules=fs.readFileSync("core/knowledge/protocols/host-execution.md","
 const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(link,target:string)=>/^(?:[a-z][a-z\d+.-]*:|#)/i.test(target)?link:`](${path.resolve(from,target)})`);
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
 
+function checkEntryProtocolCommands(entry: string, rendered: string) {
+ const expected = [
+  ["verification.md", "#先短回归再集中核验", "先短回归，再集中核验"],
+  ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
+ ];
+ const commands = [...rendered.matchAll(/^node "<入口目录>\/([^"]+)" protocol ([a-z-]+\.md) "(#[^"]+)"$/gm)];
+ assert.deepEqual(commands.map(([, , file, selector]) => [file, selector]),
+  expected.map(([file, selector]) => [file, selector]), "the entry must expose runnable, section-scoped commands");
+ for (const [index, [, tool, file, selector]] of commands.entries()) {
+  const result = spawnSync(process.execPath, [path.resolve(path.dirname(entry), tool), "protocol", file, selector],
+   { cwd: root, encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+  const response = JSON.parse(result.stdout);
+  const title = expected[index][2];
+  assert.equal(response.file, "knowledge/protocols/" + file);
+  assert.deepEqual(response.sections.map((section: { title: string }) => section.title), [title]);
+  assert.deepEqual(response.sections[0].content.match(/^## .+$/gm), ["## " + title]);
+ }
+}
+
 function checkPortableLoading(base: string) {
  const run = (tool: string, args: string[]) => spawnSync(process.execPath, [path.join(base, "tools", tool), ...args],
    { cwd: root, encoding: "utf8", windowsHide: true });
@@ -98,6 +118,7 @@ for(const name of fs.readdirSync("harness")){
  const embedded=rendered.slice(parts[0].length,-parts[1].length);
  assert.equal(resolveLinks(embedded,path.dirname(entry)),resolveLinks(sourceRules,path.join(base,"knowledge/protocols")),`${name}: entry must inline the standalone rules with equivalent links`);
  assert(!rendered.includes("{{"),`${name}: unresolved entry template`);
+ checkEntryProtocolCommands(entry, rendered);
  for(const mapping of manifest.coreDirs)for(const file of walk(path.join(root,"core",mapping.src))){const target=path.join(base,mapping.dst,path.relative(path.join(root,"core",mapping.src),file));assert.deepEqual(fs.readFileSync(target),fs.readFileSync(file),target);files++;}
  const distributed=walk(output);assert(distributed.length<75,`${name}: distribution unexpectedly expanded`);
  for(const file of distributed){
