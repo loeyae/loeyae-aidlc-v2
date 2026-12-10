@@ -10,14 +10,30 @@ const complete = (): CompletionInput => ({scope:"CR:form-validation",coverage:"c
 assert.equal(evaluateCompletion().overall,"not_evaluated");
 assert.equal(evaluateCompletion({...complete(),implementation:[],verification:[],acceptance:[]}).overall,"not_evaluated");
 assert.equal(evaluateCompletion(complete()).overall,"complete");
-for(const group of ["implementation","verification","acceptance"] as const)for(const status of ["unknown","unmet","stale"] as const){
- const input=complete();input[group][0].status=status;assert.notEqual(evaluateCompletion(input).overall,"complete",`${group}:${status}`);
+const localParts = ["implementation", "verification", "acceptance"] as const;
+for (const [index, group] of localParts.entries()) {
+ for (const status of ["unknown", "unmet", "stale"] as const) {
+  const input = complete();
+  input[group][0].status = status;
+  const result = evaluateCompletion(input);
+  const expected = status === "unknown" ? "not_evaluated" : "incomplete";
+  for (const downstream of localParts.slice(index)) assert.equal(result[downstream], expected, [group, status, downstream].join(" "));
+  assert.equal(result.overall, expected);
+  assert.equal(result.permissions_granted, false);
+ }
 }
 for(const coverage of ["partial","unknown"] as const){const result=evaluateCompletion({...complete(),coverage,closure:[met("close")]});assert.notEqual(result.overall,"complete");assert.notEqual(result.closure,"complete");}
 const missing=complete();delete missing.verification[0].evidence;assert.equal(evaluateCompletion(missing).verification,"not_evaluated");
 const external=complete();external.acceptance=[{id:"real-environment",status:"unknown"}];const waiting=evaluateCompletion(external);assert.equal(waiting.verification,"complete");assert.equal(waiting.acceptance,"not_evaluated");
 const delivery={...complete(),delivery:[{id:"push",status:"unknown" as const}]};assert.notEqual(evaluateCompletion(delivery).overall,"complete");
-assert.equal(evaluateCompletion({...delivery,closure:[met("close")] }).closure,"not_evaluated","required delivery pending prevents CR closure even when local acceptance passed");
+const pendingClosure = evaluateCompletion({ ...delivery, closure: [met("close")] });
+assert.equal(pendingClosure.acceptance, "complete");
+assert.equal(pendingClosure.delivery, "not_evaluated");
+assert.equal(pendingClosure.closure, "not_evaluated", "pending delivery prevents closure even when acceptance passed");
+const closed = evaluateCompletion({ ...complete(), delivery: [met("push")], closure: [met("close")] });
+assert.equal(closed.closure, "complete");
+assert.equal(closed.authoritative, false);
+assert.equal(closed.permissions_granted, false);
 assert.equal(evaluateCompletion({...complete(),unresolved:["known defect"],closure:[met("archive")]}).closure,"incomplete");
 assert.equal(evaluateCompletion(complete()).permissions_granted,false);
 assert.throws(()=>evaluateCompletion({...complete(),approved:true}),/Unknown/);
@@ -60,6 +76,18 @@ try{
  assert.equal(bundle.method.id, optimizationId);
  assert(!Object.hasOwn(bundle, "commonRules"), "an already-loaded entry receives only the method");
  assert(!bundle.method.content.includes("protocols/host-execution.md"), "the legacy common-rule preamble is omitted from the bundle");
+ // A known method loads from the executable catalog without opening the Markdown index.
+ const portable = path.join(project, "method-only");
+ for (const file of ["tools/aidlc-methods.ts", "knowledge/methods.json", "skills/" + optimizationId + "/SKILL.md"]) {
+  const destination = path.join(portable, file);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.copyFileSync(path.join(repo, "core", file), destination);
+ }
+ assert(!fs.existsSync(path.join(portable, "knowledge/methods.md")));
+ const direct = spawnSync(process.execPath, [path.join(portable, "tools/aidlc-methods.ts"), "load", optimizationId, "--rules-loaded"],
+   { cwd: project, encoding: "utf8", timeout: 20000, windowsHide: true });
+ assert.equal(direct.status, 0, direct.stderr);
+ assert.deepEqual(JSON.parse(direct.stdout), bundle);
  assert.notEqual(cli(["methods", "load", optimizationId, "--unknown"]).status, 0);
  assert.notEqual(cli(["help","legacy"]).status,0);
  const work=cli(["work"]);assert.equal(work.status,0,work.stderr);assert.equal(JSON.parse(work.stdout).completion.overall,"not_evaluated");

@@ -1,7 +1,5 @@
 # 方法目录
 
-由技能元信息生成；只选择当前问题需要的方法，不按顺序执行或批量加载。质量、权限和完成边界沿用本会话已加载的共用规则。独立调用时，按所选方法入口补读必需规则。
-
 - [aidlc-acceptance-validation](../skills/aidlc-acceptance-validation/SKILL.md)：按原始目标与 AC 执行约定业务验收，核对真实行为、覆盖和证据，发现缺口后继续返修。
 - [aidlc-application-design](../skills/aidlc-application-design/SKILL.md)：继承已有架构与实现规范，设计本次变更的组件、接口、数据和可验证业务增量。
 - [aidlc-approval](../skills/aidlc-approval/SKILL.md)：审阅尚未授权的重大业务、架构或部署决定，记录用户真实答复。
