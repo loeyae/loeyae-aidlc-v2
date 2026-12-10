@@ -5,7 +5,7 @@ description: "按原始目标与 AC 执行约定业务验收，核对真实行�
 
 # 验收执行
 
-<!-- aidlc:standalone -->宿主直接打开本文件时，先运行 `node "<分发根>/tools/aidlc-methods.ts" load aidlc-acceptance-validation`。已收到共用规则正文才附加 `--rules-loaded`。命令不可用时按需补读[共用规则](../../knowledge/protocols/host-execution.md)。
+未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
 
 从原始需求、已确认变更和约定验收恢复目标。沿[既有验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)核对未实现或未测试的行为、直接消费者及必要集成。
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkTrace } from "./helpers/capability-codex.mjs";
-import { patchBoundary } from "../core/tools/aidlc-patch-boundary.mjs";
+import { patchBoundary } from "./helpers/aidlc-patch-boundary.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const { cases, brief, handoff } = JSON.parse(readFileSync(new URL("fixtures/capability-optimization.json", import.meta.url)));

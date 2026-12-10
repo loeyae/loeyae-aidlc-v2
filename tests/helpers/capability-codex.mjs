@@ -36,7 +36,7 @@ function reconciliationHooks(workspace, { directory, announce, evidence }) {
     if (existsSync(file)) assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).hooks ?? {}), [], "Unexpected hook source in the isolated run");
   }
   assert.ok(!existsSync(join(workspace, ".codex", "config.toml")), "Unexpected project hook configuration");
-  const script = fileURLToPath(new URL("../../core/tools/aidlc-patch-boundary.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("./aidlc-patch-boundary.mjs", import.meta.url));
   const encoded = Buffer.from(script).toString("base64url");
   const argument = Buffer.from(JSON.stringify({ directory, target: join(workspace, "reconcile-skill.md"), announce, evidence })).toString("base64url");
   const loader = "import{pathToFileURL}from'node:url';const p=Buffer.from('" + encoded + "','base64url').toString();process.argv.splice(1,0,p);await import(pathToFileURL(p));";

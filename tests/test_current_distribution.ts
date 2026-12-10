@@ -74,6 +74,7 @@ for(const name of fs.readdirSync("harness")){
  const distributed=walk(output);assert(distributed.length<75,`${name}: distribution unexpectedly expanded`);
  for(const file of distributed){
   assert(!/(?:aidlc-orchestrate|aidlc-autonomy|aidlc-light-state|stage-graph|host-worker|host-kernel|[\\/]stages[\\/]|[\\/]sensors[\\/]|[\\/]hooks[\\/]|legacy-skills)/.test(file),file);
+  assert.notEqual(path.basename(file), "aidlc-patch-boundary.mjs", "native reconciliation test hook must stay in tests");
   if(!file.endsWith(".md"))continue;
   const text=fs.readFileSync(file,"utf8");assert(!/仅.*旧受管.*读取|help legacy|orchestrate next|批准后继续下一阶段/.test(text),file);
   for(const match of text.matchAll(/\]\(([^)]+)\)/g)){

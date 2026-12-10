@@ -66,7 +66,7 @@ function pack(cwd, label) {
   const paths = new Set(info.files.map(f => f.path));
   const required = label === "candidate" ? ["bin/cli.js","bin/cli.ts","core/ENTRY.md","core/knowledge/methods.json","core/tools/aidlc-completion.ts","scripts/build.ts"] : ["bin/cli.js","bin/cli.ts"];
   for(const p of required) assert(paths.has(p),`missing packaged runtime ${p}`);
-  if(label === "candidate") assert(![...paths].some(p=>!p.startsWith("node_modules/") && /aidlc-orchestrate|stage-graph|aidlc-autonomy|legacy-skills|host-worker|host-kernel/.test(p)), "retired runtime packaged");
+  if(label === "candidate") assert(![...paths].some(p=>!p.startsWith("node_modules/") && /aidlc-orchestrate|stage-graph|aidlc-autonomy|legacy-skills|host-worker|host-kernel|aidlc-patch-boundary\.mjs/.test(p)), "retired runtime packaged");
   const digest = createHash("sha256").update(readFileSync(tarball)).digest("hex");
   report[label] = { version: info.version, filename: tarball, sha256: digest, files: info.entryCount, integrity: info.integrity, bundled: info.bundled };
   writeFileSync(join(output, `${label}-files.json`), JSON.stringify(info.files, null, 2)); save();
