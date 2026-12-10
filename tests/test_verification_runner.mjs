@@ -46,6 +46,27 @@ try {
   assert.equal(missing.exit, 1); assert.notEqual(missing.records[0].exit, 0); assert.deepEqual(missing.not_run, ['second']);
   const pass = await runTests({ tasks: [task('one', 'console.log("actual pass")')], cwd: root, output: path.join(root, 'pass'), selection: { scope: 'selected', available: 9, suites: ['one'] }, ...quiet });
   assert.equal(pass.exit, 0); assert.equal(pass.selection.scope, 'selected'); assert.equal(pass.selection.available, 9);
+
+  const originalArgs = ['--case', '原始参数 with spaces', '--', 'literal value'];
+  const input = 'repair input.txt';
+  const original = task('repair', 'const [input, ...args] = process.argv.slice(1); console.log(JSON.stringify(args)); if (require("node:fs").readFileSync(input, "utf8") !== "fixed") { console.error("ORIGINAL_ASSERTION"); process.exitCode = 9; }');
+  original.command.push('--', input, ...originalArgs);
+  const failedRepair = path.join(root, 'repair-before');
+  fs.writeFileSync(path.join(root, input), 'broken');
+  const before = await runTests({ tasks: [original], cwd: root, output: failedRepair, ...quiet });
+  assert.equal(before.records[0].exit, 9);
+  const beforeLog = fs.readFileSync(path.join(failedRepair, 'repair.json'));
+  const failedRecord = JSON.parse(beforeLog);
+  assert.equal(failedRecord.stderr.trim(), 'ORIGINAL_ASSERTION');
+  assert.deepEqual(JSON.parse(failedRecord.stdout), originalArgs);
+  fs.writeFileSync(path.join(root, input), 'fixed');
+  const repairedOutput = path.join(root, 'repair-after');
+  const after = await runTests({ tasks: [original], cwd: root, output: repairedOutput, ...quiet });
+  assert.equal(after.exit, 0);
+  assert.deepEqual(after.records[0].command, before.records[0].command);
+  const repairedRecord = JSON.parse(fs.readFileSync(path.join(repairedOutput, 'repair.json')));
+  assert.deepEqual(JSON.parse(repairedRecord.stdout), originalArgs);
+  assert.deepEqual(fs.readFileSync(path.join(failedRepair, 'repair.json')), beforeLog, 'a passing replay preserves the failed evidence');
   await assert.rejects(runTests({ tasks: [], cwd: root, output: path.join(root, 'empty'), ...quiet }), /nonempty/);
   assert(!fs.existsSync(path.join(root, 'empty')));
 

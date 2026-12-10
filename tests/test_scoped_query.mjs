@@ -107,8 +107,17 @@ try {
   const cli = fileURLToPath(new URL("../core/tools/aidlc-query.mjs", import.meta.url));
   const pipe = input => spawnSync(process.execPath, [cli, "reconcile", "record.md", "Continue"], { cwd: root, input, encoding: "utf8" });
   const preserved = fs.readFileSync(path.join(root, "record.md"));
-  const expected = reconcile(root, "record.md", "Continue", [candidates, empty]);
-  const piped = pipe(JSON.stringify(candidates) + "\n" + JSON.stringify(empty));
+  put("additional-cases.md", "| TC-X-910 | rollback | AC-020703 |\nUnstructured AC-020703 needs inspection\n");
+  const additional = query(root, ["cases", "additional-cases.md", ...refs.references]);
+  const expected = reconcile(root, "record.md", "Continue", [candidates, additional, empty]);
+  assert.equal(expected.candidates, 5);
+  assert.deepEqual(expected.unrecorded, ["TC-X-910"], "an unrecorded consumer from another source stays visible");
+  assert.deepEqual(expected.sources, [
+    { file: "qa.md", candidates: 4, unresolvedLines: [8] },
+    { file: "additional-cases.md", candidates: 1, unresolvedLines: [2] },
+    { file: "qa.md", candidates: 0, unresolvedLines: [] },
+  ]);
+  const piped = pipe([candidates, additional, empty].map(result => JSON.stringify(result)).join("\n"));
   assert.equal(piped.status, 0, piped.stderr);
   assert.deepEqual(JSON.parse(piped.stdout), expected);
   assert.deepEqual(fs.readFileSync(path.join(root, "record.md")), preserved, "reconciliation preserves the authoritative record");
