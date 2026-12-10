@@ -49,6 +49,8 @@ for (const { id, path } of catalog) {
  assert.equal(warm.method.id, id);
  assert.equal(warm.method.source, path);
  assert(!/^(?:<!-- aidlc:standalone -->|未加载时先读\[共用规则\])/m.test(warm.method.content));
+ assert.equal(readMethod(id).split("../../knowledge/protocols/host-execution.md").length - 1, 1, id + " standalone uses one shared-rule source");
+ assert(!warm.method.content.includes("../../knowledge/protocols/host-execution.md"), id + " loaded method reuses the active rules");
  assert.deepEqual(loadMethod(id), { commonRules, ...warm });
 }
 const method=readMethod("aidlc-application-design");assert(method.includes("组件"));assert(!method.includes("aidlc-figma-design"));

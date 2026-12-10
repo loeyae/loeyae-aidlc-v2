@@ -112,6 +112,23 @@ function checkPortableLoading(base: string) {
  assert.deepEqual(external.sections.map((section: { title: string }) => section.title),
   ["外部操作结果恢复", "继续未完成工作"]);
  assert(!JSON.stringify(external).includes("## 提交与推送续作"));
+ const branchSections = [
+  ["change-request-process.md", "变更请求"], ["design-clarification.md", "定向澄清"],
+  ["engineering-checks.md", "设计与工程检查"], ["permissions.md", "授权与协作边界"],
+  ["prd-patch.md", "已有 PRD 的局部修改"], ["completion.md", "状态与关闭"],
+ ];
+ for (const [file, title] of branchSections) {
+  const result = get("aidlc-query.mjs", ["protocol", file, title]);
+  assert.equal(result.file, "knowledge/protocols/" + file);
+  assert.deepEqual(result.sections.map((section: { title: string }) => section.title), [title]);
+ }
+ const toolBranches = get("aidlc-query.mjs", ["protocol", "project-rules.md", "#项目工具与-mcp", "工具清单与运行", "MCP 服务", "领域资料"]);
+ assert.deepEqual(toolBranches.sections.map((section: { title: string }) => section.title),
+  ["项目工具与 MCP", "工具清单与运行", "MCP 服务", "领域资料"]);
+ assert(!toolBranches.sections[0].content.includes("servers.json"));
+ assert(!toolBranches.sections[1].content.includes("mcp inspect"));
+ assert(toolBranches.sections[2].content.includes("mcp inspect"));
+ assert(!toolBranches.sections[2].content.includes("knowledge.json"));
  const scoped = get("aidlc-query.mjs", ["protocol", "verification.md", "#先短回归再集中核验", "#按实际影响验证"]);
  assert.deepEqual(scoped.sections.map((section: { title: string }) => section.title), ["先短回归，再集中核验", "按实际影响验证"]);
  assert(!JSON.stringify(scoped).includes("## UI 视觉与状态核验"));
