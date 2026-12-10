@@ -17,14 +17,18 @@ try {
   for (const args of [['--suite', 'missing'], ['--suite'], ['--suite', '--fail-fast'], ['--unknown']]) assert.throws(() => selectSuites(catalog, args));
   assert.throws(() => selectSuites([], []), /empty run/);
 
-  const failing = task('first', 'process.stdout.write("ORIGINAL_FAILURE:" + "x".repeat(5000));process.exitCode=7');
+  const failing = task('first', 'process.stdout.write("ORIGINAL_FAILURE:" + "x".repeat(5000));process.stderr.write("ORIGINAL_DIAGNOSTIC");process.exitCode=7');
   const subsequent = task('second', 'require("node:fs").writeFileSync("second-ran", "yes")');
   const fastOutput = path.join(root, 'fast');
   const fast = await runTests({ tasks: [failing, subsequent], cwd: root, output: fastOutput, failFast: true, selection: { scope: 'selected', available: 9, suites: ['first', 'second'] }, ...quiet });
   assert.equal(fast.exit, 1); assert.equal(fast.records[0].exit, 7);
   assert.deepEqual(fast.not_run, ['second']); assert(!fs.existsSync(path.join(root, 'second-ran')));
   const raw = fs.readFileSync(path.join(fastOutput, 'first.json'));
-  assert(JSON.parse(raw).stdout.startsWith('ORIGINAL_FAILURE:')); assert(JSON.parse(raw).stdout.length > 5000, 'full failure output survives console tail');
+  const failureEvidence = JSON.parse(raw);
+  assert.deepEqual(failureEvidence.command, failing.command);
+  assert.equal(failureEvidence.exit, 7);
+  assert.equal(failureEvidence.stdout, 'ORIGINAL_FAILURE:' + 'x'.repeat(5000), 'full failed output survives the console tail');
+  assert.equal(failureEvidence.stderr, 'ORIGINAL_DIAGNOSTIC');
   const fastSummary = JSON.parse(fs.readFileSync(path.join(fastOutput, 'results.json')));
   assert.equal(fastSummary.exit, 1); assert.equal(fastSummary.selection.scope, 'selected'); assert.deepEqual(fastSummary.not_run, ['second']);
   await assert.rejects(runTests({ tasks: [subsequent], cwd: root, output: fastOutput, ...quiet }), /EEXIST/);
@@ -32,7 +36,9 @@ try {
   assert(!fs.existsSync(path.join(root, 'second-ran')), 'output reuse must fail before executing tasks');
 
   const normal = await runTests({ tasks: [failing, subsequent], cwd: root, output: path.join(root, 'normal'), ...quiet });
-  assert.equal(normal.exit, 1); assert.equal(normal.records.length, 2); assert.deepEqual(normal.not_run, []);
+  assert.equal(normal.exit, 1);
+  assert.deepEqual(normal.records.map(({name, exit}) => [name, exit]), [['first', 7], ['second', 0]]);
+  assert.deepEqual(normal.not_run, []);
   assert(fs.existsSync(path.join(root, 'second-ran')), 'an independent check still runs without fail-fast');
   const buildFail = await runTests({ tasks: [{ ...failing, name: 'build', stopOnFailure: true }, task('blocked', 'throw Error("must not run")')], cwd: root, output: path.join(root, 'build-fail'), ...quiet });
   assert.deepEqual(buildFail.not_run, ['blocked']); assert.equal(buildFail.exit, 1);

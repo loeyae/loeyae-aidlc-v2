@@ -106,9 +106,12 @@ try {
   assert.match(reconcile(root, "record.md", "Continue", [empty]).meaning, /including when candidates or unrecorded are empty/);
   const cli = fileURLToPath(new URL("../core/tools/aidlc-query.mjs", import.meta.url));
   const pipe = input => spawnSync(process.execPath, [cli, "reconcile", "record.md", "Continue"], { cwd: root, input, encoding: "utf8" });
+  const preserved = fs.readFileSync(path.join(root, "record.md"));
+  const expected = reconcile(root, "record.md", "Continue", [candidates, empty]);
   const piped = pipe(JSON.stringify(candidates) + "\n" + JSON.stringify(empty));
   assert.equal(piped.status, 0, piped.stderr);
-  assert.deepEqual(JSON.parse(piped.stdout).unrecorded, []);
+  assert.deepEqual(JSON.parse(piped.stdout), expected);
+  assert.deepEqual(fs.readFileSync(path.join(root, "record.md")), preserved, "reconciliation preserves the authoritative record");
   for (const input of ["", "[]", '["TC-X-001"]', JSON.stringify(candidates) + "\nBROKEN"]) assert.equal(pipe(input).status, 1, "Invalid/partial input must not become empty success");
   put("path-title.md", "| ID | Title | Source |\n| TC-X-901 | C:\\forms\\new | AC-020703 |\n");
   assert.equal(query(root, ["cases", "path-title.md", "AC-020703"]).candidates[0].title, "C:\\forms\\new");

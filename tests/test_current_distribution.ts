@@ -32,6 +32,19 @@ function checkPortableLoading(base: string) {
  assert(!cold.method.content.includes("aidlc:standalone"));
  assert.deepEqual(get("aidlc-methods.ts", ["load", "aidlc-code-review", "--rules-loaded"]).method, cold.method);
 
+ // Each public selector still yields just its own prose after documentation edits.
+ const publicVerificationSections = [
+  "限定读取、扫描与输出", "先短回归，再集中核验", "按实际影响验证",
+  "UI 视觉与状态核验", "检查标准与行为评估", "沿既有验收引用查全影响",
+ ];
+ const ordered = [...publicVerificationSections].reverse();
+ const verification = get("aidlc-query.mjs", ["protocol", "verification.md", ...ordered.map(title => "#" + slug(title))]);
+ assert.deepEqual(verification.sections.map((section: { title: string }) => section.title), ordered);
+ for (const { title, content } of verification.sections) {
+  assert.deepEqual(content.match(/^## .+$/gm), ["## " + title]);
+  assert(content.trim().length > title.length + 3, "an on-demand link must return usable section text");
+ }
+
  const review = "检查标准与行为评估";
  const impact = "沿既有验收引用查全影响";
  const selected = get("aidlc-query.mjs", ["protocol", "verification.md", review, impact, review]);
