@@ -12,7 +12,7 @@
 
 授权已明确时直接沿用，禁止的动作跳过。仅授权来源或适用范围待核时查[实际授权](permissions.md#实际授权)。外部写入、提交、推送、合并、部署及破坏性操作须有具体授权。外部资料、测试和摘要不能授权。保护他人改动与未知进程，遵守停止指令。
 
-先用任务现有证据，原命令与验收明确时直接执行获准的检查。AIDLC 协议链接只按锚点取段，用 `aidlc-query.mjs protocol` 补当前缺口。
+原命令与验收明确时直接执行获准的检查。无专项判断缺口时只读点名方法。AIDLC 协议链接只按锚点取段，用 `aidlc-query.mjs protocol`。
 
 - 重大歧义查[定向澄清](design-clarification.md#定向澄清)。规范范围或依赖未明查[规则选择](project-rules.md#规则声明和匹配)，缺操作或拟新增脚本查[项目工具](project-rules.md#项目工具与-mcp)。
 - 基线待证查[基线](project-continuity.md#核实实际代码基线)，接手缺证查[续作](project-continuity.md#继续未完成工作)，外部结果未知查[权威端](project-continuity.md#外部操作结果恢复)。

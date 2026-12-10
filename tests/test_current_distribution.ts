@@ -19,6 +19,8 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
  assert.match(rendered, /先核对任务材料，再按缺口选方法/);
  assert.match(rendered, /授权已明确时直接沿用[^\n]*仅授权来源或适用范围待核时查\[实际授权\]/);
  assert.match(rendered, /原命令与验收明确时直接执行/);
+ assert.match(rendered, /原命令与验收明确时直接执行获准的检查。无专项判断缺口时只读点名方法/);
+ assert.match(rendered, /点名方法各读一次/);
  const mainline = rendered.match(/^## 目标到验收\n([\s\S]*?)(?=^## )/m);
  assert(mainline, "the installed entry must provide a complete default path");
  assert(!/(?:verification|project-continuity|completion)\.md/.test(mainline[1]),
@@ -108,6 +110,20 @@ function checkPortableLoading(base: string) {
   const returned = response.sections.map((section: { content: string }) => section.content).join("\n");
   assert(Buffer.byteLength(returned) < Buffer.byteLength(full), id + " must return less than the full protocol");
  }
+
+ const deliveryCases = [
+  ["aidlc-delivery-config-generation", /需生成或调整配置时/],
+  ["aidlc-deployment-validation", /契约或安全待核才查/],
+  ["aidlc-build-test-evidence", /复验范围待定才运行/],
+ ] as const;
+ let directDeliveryBytes = 0;
+ for (const [id, trigger] of deliveryCases) {
+  const { method } = get("aidlc-methods.ts", ["load", id, "--rules-loaded"]);
+  assert.match(method.content, trigger);
+  assert(!method.content.includes("host-execution.md"), "named delivery methods reuse the entry's rules");
+  directDeliveryBytes += fs.statSync(path.join(base, method.source)).size;
+ }
+ assert(directDeliveryBytes <= 2355, "named delivery bodies should stay below the old read budget");
 
  // Each public selector still yields just its own prose after documentation edits.
  const publicVerificationSections = [
