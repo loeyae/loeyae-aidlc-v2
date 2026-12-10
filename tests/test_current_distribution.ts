@@ -11,6 +11,10 @@ const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(lin
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
 
 function checkEntryProtocolCommands(entry: string, rendered: string) {
+ const methodReuse = rendered.indexOf("已读方法正文直接复用");
+ const methodLoader = rendered.indexOf("aidlc-methods.ts");
+ assert(methodReuse >= 0 && methodReuse < methodLoader, "body reuse must precede the installed method loader");
+ assert(rendered.includes("仅缺正文时加载"), "catalog metadata alone must keep the method loader available");
  const mainline = rendered.match(/^## 目标到验收\n([\s\S]*?)(?=^## )/m);
  assert(mainline, "the installed entry must provide a complete default path");
  assert(!/(?:verification|project-continuity|completion)\.md/.test(mainline[1]),

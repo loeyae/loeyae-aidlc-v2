@@ -53,6 +53,13 @@ for (const { id, path } of catalog) {
  assert(!warm.method.content.includes("../../knowledge/protocols/host-execution.md"), id + " loaded method reuses the active rules");
  assert.deepEqual(loadMethod(id), { commonRules, ...warm });
 }
+for (const id of ["aidlc-requirement-estimation", "aidlc-release-forecast", "aidlc-code-review"]) {
+ const direct = readMethod(id);
+ const guidance = direct.match(/^<!-- aidlc:standalone -->.*$/m)?.[0];
+ assert(guidance && guidance.includes("本方法正文已读，直接使用"), id + " should reuse the directly opened body");
+ assert(!guidance.includes("aidlc-methods.ts"), id + " must not instruct a second method load");
+ assert(!loadMethod(id, true).method.content.includes(guidance), id + " should omit standalone guidance in the loader");
+}
 const method=readMethod("aidlc-application-design");assert(method.includes("组件"));assert(!method.includes("aidlc-figma-design"));
 assert.equal(catalog.find(m=>m.id==="aidlc-acceptance-validation")?.path,"skills/aidlc-acceptance-validation/SKILL.md");
 assert(readMethod("aidlc-acceptance-validation").includes("../../knowledge/protocols/completion.md"));

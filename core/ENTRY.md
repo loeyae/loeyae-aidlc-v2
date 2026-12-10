@@ -5,6 +5,8 @@ description: "按目标持续实施、验证和返修至约定验收。"
 
 # Loeyae AI-DLC
 
+共用规则已内嵌。已读方法正文直接复用，包含直读的 `SKILL.md`。仅缺正文时加载 `node "<入口目录>/{{root}}tools/aidlc-methods.ts" load <方法ID> --rules-loaded`，未知 ID 只搜[目录]({{root}}knowledge/methods.md)匹配项。
+
 {{execution}}
 
 ## 按需查询
@@ -16,5 +18,3 @@ verification.md "#先短回归再集中核验"
 project-continuity.md "#核实实际代码基线"
 completion.md "#收口与待验"
 ```
-
-共用规则已内嵌。按需 `node "<入口目录>/{{root}}tools/aidlc-methods.ts" load <方法ID> --rules-loaded`，未知 ID 只搜[目录]({{root}}knowledge/methods.md)匹配项。
