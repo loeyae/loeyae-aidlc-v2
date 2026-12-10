@@ -10,4 +10,4 @@
 
 按原命令和参数运行既有入口，缺操作或拟新增脚本先查[项目工具](project-rules.md#项目工具与-mcp)。[短回归](verification.md#先短回归再集中核验)后沿[STORY/AC](verification.md#沿既有验收引用查全影响)查消费者并补适用的 hook、CI、安全、视觉检查。
 
-按需用[验收方法](../../skills/aidlc-acceptance-validation/SKILL.md)，按[收口与待验](completion.md#收口与待验)报告结果。后续优化依据实证问题或用户要求。
+按已明确的原检查验收。口径、跨端覆盖或证据需另审时加载 `aidlc-acceptance-validation`。按[收口与待验](completion.md#收口与待验)报告。后续优化依据实证问题或用户要求。

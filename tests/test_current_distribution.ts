@@ -11,6 +11,8 @@ const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(lin
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
 
 function checkEntryProtocolCommands(entry: string, rendered: string) {
+ assert(!rendered.includes("skills/aidlc-acceptance-validation/SKILL.md"), "the entry must route optional acceptance by method ID");
+ assert(rendered.includes("`aidlc-acceptance-validation`"), "the acceptance method must remain discoverable from the entry");
  const expected = [
   ["verification.md", "#先短回归再集中核验", "先短回归，再集中核验"],
   ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
@@ -28,6 +30,9 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
   assert.equal(response.file, "knowledge/protocols/" + file);
   assert.deepEqual(response.sections.map((section: { title: string }) => section.title), [title]);
   assert.deepEqual(response.sections[0].content.match(/^## .+$/gm), ["## " + title]);
+  if (file === "completion.md") {
+   assert(!response.sections[0].content.includes("aidlc-acceptance-validation"), "ordinary closeout must not direct agents to the method body");
+  }
  }
 }
 
@@ -40,6 +45,12 @@ function checkPortableLoading(base: string) {
   return JSON.parse(result.stdout);
  };
 
+ const catalog = get("aidlc-methods.ts", []);
+ assert.equal(catalog.length, 23);
+ const acceptance = catalog.find((method: { id: string }) => method.id === "aidlc-acceptance-validation");
+ assert.equal(acceptance.path, "skills/aidlc-acceptance-validation/SKILL.md");
+ assert.deepEqual(Object.keys(acceptance).sort(), ["description", "id", "path"]);
+
  // Entry-loaded cart acceptance and standalone review are the two observed regressions.
  const warm = get("aidlc-methods.ts", ["load", "aidlc-acceptance-validation", "--rules-loaded"]);
  assert.deepEqual(Object.keys(warm), ["method"]);
@@ -51,7 +62,7 @@ function checkPortableLoading(base: string) {
  const standalone = get("aidlc-methods.ts", ["load", "aidlc-acceptance-validation"]);
  assert.deepEqual(standalone.method, warm.method, "acceptance body is identical with or without the entry");
  assert.deepEqual(standalone.commonRules, { source: rulesFile, content: fs.readFileSync(path.join(base, rulesFile), "utf8") });
- assert(warm.method.content.includes("../../knowledge/protocols/completion.md"));
+ assert(warm.method.content.includes("../../knowledge/protocols/completion.md#收口与待验"));
  assert.deepEqual(cold.commonRules, { source: rulesFile, content: fs.readFileSync(path.join(base, rulesFile), "utf8") });
  assert(!cold.method.content.includes("host-execution.md"));
  assert(!cold.method.content.includes("aidlc:standalone"));
