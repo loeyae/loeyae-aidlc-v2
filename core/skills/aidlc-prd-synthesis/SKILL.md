@@ -8,6 +8,6 @@ triggers: PRD, 产品需求文档, 需求文档合成, 需求整理, PRD synthes
 
 未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
 
-按读者和项目范围整理已确认的目标、角色、流程、需求及验收。先形成已知部分，影响行为或范围的未知按[定向澄清](../../knowledge/protocols/design-clarification.md)处理。
+按读者和项目范围整理已确认的目标、角色、流程、需求及验收。先形成已知部分，影响行为或范围的未知按[定向澄清](../../knowledge/protocols/design-clarification.md#定向澄清)处理。
 
-更新原 PRD，保留来源、冲突及待定项。只有追溯需要时新增 ID，局部改动按[原文保全](../../knowledge/protocols/prd-patch.md)处理。
+更新原 PRD，保留来源、冲突及待定项。只有追溯需要时新增 ID，局部改动按[原文保全](../../knowledge/protocols/prd-patch.md#已有-prd-的局部修改)处理。

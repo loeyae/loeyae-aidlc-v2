@@ -20,6 +20,7 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
  assert(guidance > (mainline.index ?? -1), "specialist queries must follow the default path");
  assert(!rendered.includes("skills/aidlc-acceptance-validation/SKILL.md"), "the entry must route optional acceptance by method ID");
  assert(rendered.includes("`aidlc-acceptance-validation`"), "the acceptance method must remain discoverable from the entry");
+ assert(rendered.includes("协议链接只按锚点取段"), "entry and standalone methods must share the scoped read rule");
  const expected = [
   ["verification.md", "#先短回归再集中核验", "先短回归，再集中核验"],
   ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
@@ -77,6 +78,28 @@ function checkPortableLoading(base: string) {
  assert(!cold.method.content.includes("host-execution.md"));
  assert(!cold.method.content.includes("aidlc:standalone"));
  assert.deepEqual(get("aidlc-methods.ts", ["load", "aidlc-code-review", "--rules-loaded"]).method, cold.method);
+
+ const branchQueries = [
+  ["aidlc-continuity", "project-continuity.md", ["#外部操作结果恢复", "#继续未完成工作"], ["外部操作结果恢复", "继续未完成工作"], "## 提交与推送续作"],
+  ["aidlc-handoff", "completion.md", ["#收口与待验"], ["收口与待验"], "## 状态与关闭"],
+  ["aidlc-build-test-evidence", "verification.md", ["#先短回归再集中核验"], ["先短回归，再集中核验"], "## UI 视觉与状态核验"],
+ ] as const;
+ for (const [id, file, anchors, titles, excluded] of branchQueries) {
+  const { method } = get("aidlc-methods.ts", ["load", id, "--rules-loaded"]);
+  const invocation = /node "<分发根>\/tools\/aidlc-query\.mjs" protocol ([a-z-]+\.md)((?: "#[^"]+")+)/.exec(method.content);
+  assert(invocation, id + " must expose its scoped command");
+  const [, actualFile, selectors] = invocation;
+  const actualAnchors = [...selectors.matchAll(/"(#[^"]+)"/g)].map(([, anchor]) => anchor);
+  assert.equal(actualFile, file);
+  assert.deepEqual(actualAnchors, anchors);
+  const response = get("aidlc-query.mjs", ["protocol", actualFile, ...actualAnchors]);
+  assert.equal(response.file, "knowledge/protocols/" + file);
+  assert.deepEqual(response.sections.map((section: { title: string }) => section.title), titles);
+  assert(response.sections.every((section: { content: string }) => !section.content.includes(excluded)), id);
+  const full = fs.readFileSync(path.join(base, response.file), "utf8");
+  const returned = response.sections.map((section: { content: string }) => section.content).join("\n");
+  assert(Buffer.byteLength(returned) < Buffer.byteLength(full), id + " must return less than the full protocol");
+ }
 
  // Each public selector still yields just its own prose after documentation edits.
  const publicVerificationSections = [
@@ -169,6 +192,9 @@ for(const name of fs.readdirSync("harness")){
    const link=match[1];if(/^(?:https?:|#)/.test(link))continue;
    const [location,anchor]=link.split("#"),target=path.resolve(path.dirname(file),location);
    assert(fs.existsSync(target),`${file}: broken ${link}`);
+   if (path.dirname(target) === path.join(base, "knowledge/protocols") && path.basename(target) !== "host-execution.md") {
+    assert(anchor, `${file}: protocol links must select an anchor: ${link}`);
+   }
    if(anchor&&target.endsWith(".md")){
     const headings=[...fs.readFileSync(target,"utf8").matchAll(/^#{1,6}\s+(.+)$/gm)].map(m=>slug(m[1].trim()));
     assert(headings.includes(decodeURIComponent(anchor)),`${file}: missing anchor ${link}`);

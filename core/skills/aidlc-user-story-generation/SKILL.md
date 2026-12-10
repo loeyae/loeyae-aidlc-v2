@@ -8,6 +8,6 @@ triggers: 用户故事, 故事生成, 验收标准, 用户场景, user story, ac
 
 未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
 
-从已确认需求和原故事补用户目标、成功、失败与边界验收。关键未知用[定向澄清](../../knowledge/protocols/design-clarification.md)。
+从已确认需求和原故事补用户目标、成功、失败与边界验收。关键未知用[定向澄清](../../knowledge/protocols/design-clarification.md#定向澄清)。
 
 可实施和测试的条款写回原业务文档或任务清单，复杂功能按需补角色、权限和拆分。重复或生成副本按[资料收敛](../../knowledge/protocols/project-continuity.md#收敛重复资料)保全独有验收、生成关系和消费者所需产物。

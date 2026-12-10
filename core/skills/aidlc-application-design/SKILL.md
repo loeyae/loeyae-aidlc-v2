@@ -10,6 +10,6 @@ triggers: 架构设计, 应用设计, 组件设计, 服务设计, 应用服务�
 
 存量按现有技术栈、分层、契约、数据及测试惯例设计，有调整时说明影响。新项目按确认的约束选择。写清本次组件职责、接口、数据流、依赖、非功能及基础设施约束，复用已有能力。
 
-关键未知用[定向澄清](../../knowledge/protocols/design-clarification.md)，接口、数据、安全和配置变化查[工程检查](../../knowledge/protocols/engineering-checks.md)。只就超出授权的重大取舍请用户决定。
+关键未知用[定向澄清](../../knowledge/protocols/design-clarification.md#定向澄清)，接口、数据、安全和配置变化查[工程检查](../../knowledge/protocols/engineering-checks.md#风险与检查)。只就超出授权的重大取舍请用户决定。
 
 在原记录将增量关联目标或 AC、入口、契约、依赖及验收。核实命令、环境和数据，保留未具备项。复杂工作按需[拆分](../aidlc-unit-generation/SKILL.md)，需要图示时优先 Mermaid。范围含实现时，当前增量具备条件就实施和验证；仅设计时交付设计与未决项。
