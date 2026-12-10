@@ -7,14 +7,8 @@ description: "按原始目标与 AC 执行约定业务验收，核对真实行�
 
 未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
 
-从原始需求、已确认变更和约定验收恢复目标。沿[既有验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)核对未实现或未测试的行为、直接消费者及必要集成。
+沿[既有验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)核对原目标、未实现项与直接消费者，多端逐端查覆盖。用原入口、数据、环境和权限运行约定验收；UI 按[视觉核验](../../knowledge/protocols/verification.md#ui-视觉与状态核验)。
 
-按[验证顺序](../../knowledge/protocols/verification.md#先短回归再集中核验)选取所需章节。
+以原需求、独立算例或已知业务结果判断成功、失败和边界。高风险或跨边界变化按授权做独立复核。验收口径或验证器变更按[检查标准](../../knowledge/protocols/verification.md#检查标准与行为评估)核对；漏检须查同类并修复检查方法。
 
-按[完成判定](../../knowledge/protocols/completion.md)核对原记录中未满足的条件和关闭依据。多端需求分别核实各端覆盖，包括后台与顾客端。
-
-核对可观察结果、真实入口、环境、数据及权限。运行约定检查，按[验证协议](../../knowledge/protocols/verification.md#按实际影响验证)保留命令、结果与缺口。UI 依[真实视觉核验](../../knowledge/protocols/verification.md#ui-视觉与状态核验)。约定真实环境时在该环境验收。
-
-依据原需求、独立算例或已知业务结果核对成功、失败、边界与消费者。按[检查标准](../../knowledge/protocols/verification.md#检查标准与行为评估)处理已确认的验收变更。高风险或跨边界变化采用独立于实现推理的复核，按现有协作授权使用宿主能力。
-
-发现缺口时归回原任务，在授权内先修缺陷，再补受影响检查。既有断言漏检时，核对同类覆盖并修复检查方法。外部条件、权限或决定未决时，继续可独立推进的工作。收口按完成判定报告各项已满足的条件和剩余缺口。
+在授权范围内返修并复验受影响项。外部前置未决时继续独立工作，按[完成判定](../../knowledge/protocols/completion.md)报告已满足项及证据缺口。

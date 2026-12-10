@@ -27,6 +27,10 @@ function checkPortableLoading(base: string) {
 
  const cold = get("aidlc-methods.ts", ["load", "aidlc-code-review"]);
  const rulesFile = "knowledge/protocols/host-execution.md";
+ const standalone = get("aidlc-methods.ts", ["load", "aidlc-acceptance-validation"]);
+ assert.deepEqual(standalone.method, warm.method, "acceptance body is identical with or without the entry");
+ assert.deepEqual(standalone.commonRules, { source: rulesFile, content: fs.readFileSync(path.join(base, rulesFile), "utf8") });
+ assert(warm.method.content.includes("../../knowledge/protocols/completion.md"));
  assert.deepEqual(cold.commonRules, { source: rulesFile, content: fs.readFileSync(path.join(base, rulesFile), "utf8") });
  assert(!cold.method.content.includes("host-execution.md"));
  assert(!cold.method.content.includes("aidlc:standalone"));
@@ -58,6 +62,17 @@ function checkPortableLoading(base: string) {
  assert.deepEqual(regression.sections.map((section: { title: string }) => section.title),
    ["先短回归，再集中核验", review, impact]);
  assert(!regression.sections[0].content.includes("## 按实际影响验证"));
+ const baseline = get("aidlc-query.mjs", ["protocol", "project-continuity.md", "#核实实际代码基线"]);
+ assert.equal(baseline.file, "knowledge/protocols/project-continuity.md");
+ assert.deepEqual(baseline.sections.map((section: { title: string }) => section.title), ["核实实际代码基线"]);
+ const external = get("aidlc-query.mjs", ["protocol", "project-continuity.md",
+  "外部操作结果恢复", "#继续未完成工作", "#外部操作结果恢复"]);
+ assert.deepEqual(external.sections.map((section: { title: string }) => section.title),
+  ["外部操作结果恢复", "继续未完成工作"]);
+ assert(!JSON.stringify(external).includes("## 提交与推送续作"));
+ const scoped = get("aidlc-query.mjs", ["protocol", "verification.md", "#先短回归再集中核验", "#按实际影响验证"]);
+ assert.deepEqual(scoped.sections.map((section: { title: string }) => section.title), ["先短回归，再集中核验", "按实际影响验证"]);
+ assert(!JSON.stringify(scoped).includes("## UI 视觉与状态核验"));
  for (const args of [
   ["verification.md"], ["verification.md", "70"], ["verification.md", "missing section"],
   ["../verification.md", review], ["host-execution.md", "AIDLC 执行规则"],
