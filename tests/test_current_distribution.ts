@@ -14,6 +14,7 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
  const expected = [
   ["verification.md", "#先短回归再集中核验", "先短回归，再集中核验"],
   ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
+  ["completion.md", "#收口与待验", "收口与待验"],
  ];
  const commands = [...rendered.matchAll(/^node "<入口目录>\/([^"]+)" protocol ([a-z-]+\.md) "(#[^"]+)"$/gm)];
  assert.deepEqual(commands.map(([, , file, selector]) => [file, selector]),
