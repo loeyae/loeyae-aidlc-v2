@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -809,6 +810,36 @@ def test_codebuddy_validation_uses_output_verdict() -> None:
             assert not any("marketplace add" in line or "plugin install" in line for line in commands), commands
 
 
+def test_install_all_detects_codex_bundled_with_chatgpt() -> None:
+    if sys.platform != "darwin":
+        return
+
+    with tempfile.TemporaryDirectory(prefix="aidlc-installer-chatgpt-codex-", dir=str(SCRATCH_ROOT)) as directory:
+        root = Path(directory)
+        home = root / "home"
+        fake_bin = root / "bin"
+        home.mkdir()
+        fake_bin.mkdir()
+        env = isolated_host_env(root, fake_bin)
+        chatgpt = Path(env["AIDLC_APPLICATIONS_ROOT"]) / "ChatGPT.app"
+        chatgpt.mkdir()
+        skill = home / ".agents" / "skills" / "loeyae-aidlc" / "SKILL.md"
+
+        without_cli = run_cli(home, ["install", "--all"], env)
+        assert without_cli.returncode == 0, without_cli.stdout + without_cli.stderr
+        assert "codex (" not in without_cli.stdout, without_cli.stdout
+        assert not skill.exists()
+
+        cli_bin = chatgpt / "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
+        cli_bin.mkdir(parents=True)
+        codex = write_fake_host_command(cli_bin, "codex")
+
+        installed = run_cli(home, ["install", "--all"], env)
+        assert installed.returncode == 0, installed.stdout + installed.stderr
+        assert f"codex ({codex})" in installed.stdout, installed.stdout
+        assert skill.is_file()
+
+
 def test_install_all_detects_qoder_cn_desktop_without_cli() -> None:
     with tempfile.TemporaryDirectory(prefix="aidlc-installer-qoder-cn-desktop-", dir=str(SCRATCH_ROOT)) as directory:
         root = Path(directory)
@@ -1056,6 +1087,7 @@ if __name__ == "__main__":
     test_workbuddy_embedded_cli_uses_workbuddy_config_dir()
     test_workbuddy_bundle_selection()
     test_codebuddy_validation_uses_output_verdict()
+    test_install_all_detects_codex_bundled_with_chatgpt()
     test_install_all_detects_qoder_cn_desktop_without_cli()
     test_install_all_detects_qoder_cn_profile_without_cli()
     test_qoder_cn_native_skill_migration()

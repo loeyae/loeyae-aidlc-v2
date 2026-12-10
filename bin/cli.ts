@@ -293,7 +293,10 @@ function hostEvidence(harness: string): string | undefined {
     case "codex":
       return commandOnPath("codex")
         || windowsDesktopEvidence("codex")
-        || firstExistingPath(applicationPaths("Codex.app"));
+        || firstExistingPath(applicationPaths(
+          "Codex.app",
+          "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        ));
     case "codebuddy":
       return discoverHostCli("CODEBUDDY_CLI", "codebuddy", codeBuddyKnownCliPaths());
     case "qoder":
