@@ -37,15 +37,21 @@ def run_cli(home: Path, args: list, extra_env=None) -> subprocess.CompletedProce
 def assert_qoder_cn_knowledge_links(home: Path) -> None:
     skill = home / ".qoder-cn" / "skills" / "loeyae-aidlc" / "SKILL.md"
     assets = home / ".config" / "loeyae-aidlc" / "host-assets" / "qoder" / "user" / "loeyae-aidlc"
-    targets = {(skill.parent / link.split("#", 1)[0]).resolve()
-               for link in re.findall(r"\]\(([^)]+)\)", skill.read_text(encoding="utf-8"))
-               if not re.match(r"(?:[a-z][a-z\d+.-]*:|#)", link, re.I)}
-    for relative in ["knowledge/methods.md", "knowledge/protocols/project-rules.md",
-                     "knowledge/protocols/design-clarification.md", "knowledge/protocols/verification.md",
-                     "knowledge/protocols/completion.md"]:
-        target = assets / relative
-        assert target.resolve() in targets, f"native Skill must link to the shared installed {relative}"
-        assert target.read_bytes() == (ROOT / "core" / relative).read_bytes()
+    def linked_paths(document: Path) -> set:
+        return {(document.parent / link.split("#", 1)[0]).resolve()
+                for link in re.findall(r"\]\(([^)]+)\)", document.read_text(encoding="utf-8"))
+                if not re.match(r"(?:[a-z][a-z\d+.-]*:|#)", link, re.I)}
+
+    routing = assets / "knowledge/protocols/task-routing.md"
+    entry_targets = linked_paths(skill)
+    assert routing.resolve() in entry_targets
+    assert (assets / "knowledge/methods.md").resolve() in entry_targets
+    assert (assets / "knowledge/protocols/permissions.md").resolve() in entry_targets
+    for relative in ["task-routing.md", "project-rules.md", "design-clarification.md",
+                     "verification.md", "project-continuity.md", "completion.md"]:
+        target = assets / "knowledge/protocols" / relative
+        assert target.resolve() in entry_targets | linked_paths(routing), f"native install must resolve {relative}"
+        assert target.read_bytes() == (ROOT / "core/knowledge/protocols" / relative).read_bytes()
     assert (assets / "knowledge/protocols/host-execution.md").read_bytes() == (
         ROOT / "core/knowledge/protocols/host-execution.md").read_bytes()
     def resolve_links(text: str, base: Path) -> str:

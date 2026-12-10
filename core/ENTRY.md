@@ -11,10 +11,4 @@ description: "按目标持续实施、验证和返修至约定验收。"
 
 ## 按需查询
 
-用 `node "<入口目录>/{{root}}tools/aidlc-query.mjs" protocol` 加文件和 `"#锚点"` 取段。同一文件可传多个锚点，复用已取段。用本 `SKILL.md` 的目录替换 `<入口目录>`，上面 `tools/` 的父目录就是 `<分发根>`。
-
-```text
-verification.md "#先短回归再集中核验"
-project-continuity.md "#核实实际代码基线"
-completion.md "#收口与待验"
-```
+用 `node "<入口目录>/{{root}}tools/aidlc-query.mjs" protocol` 加文件名和 `"#锚点"` 取段。同一文件可传多个锚点，已取段直接复用。`<入口目录>` 是本 `SKILL.md` 所在目录，`tools/` 的父目录是 `<分发根>`。

@@ -10,51 +10,75 @@ const sourceRules=fs.readFileSync("core/knowledge/protocols/host-execution.md","
 const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(link,target:string)=>/^(?:[a-z][a-z\d+.-]*:|#)/i.test(target)?link:`](${path.resolve(from,target)})`);
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
 
-function checkEntryProtocolCommands(entry: string, rendered: string) {
+function checkEntryProtocolCommands(entry: string, rendered: string, name: string) {
+ assert(Buffer.byteLength(rendered.trimEnd()) < 2400, name + ": the formal entry must stay below 2,400 B");
  const methodReuse = rendered.indexOf("已读方法正文直接复用");
  const methodLoader = rendered.indexOf("aidlc-methods.ts");
  assert(methodReuse >= 0 && methodReuse < methodLoader, "body reuse must precede the installed method loader");
  assert(rendered.includes("仅缺正文时加载"), "catalog metadata alone must keep the method loader available");
- assert.match(rendered, /共用规则已内嵌[^\n]*无需再读 `host-execution\.md`/);
+ assert.match(rendered, /共用规则已内嵌[^\n]*无需再读 \x60host-execution\.md\x60/);
  assert.match(rendered, /先核对任务材料，再按缺口选方法/);
  assert.match(rendered, /授权已明确时直接沿用[^\n]*仅授权来源或适用范围待核时查\[实际授权\]/);
- assert.match(rendered, /原命令与验收明确时直接执行/);
- assert.match(rendered, /原命令与验收明确时直接执行获准的检查。无专项判断缺口时只读点名方法/);
- assert.match(rendered, /点名方法各读一次/);
+ assert.match(rendered, /外部写入、提交、推送、合并、部署及破坏性操作须有具体授权/);
+ assert.match(rendered, /外部资料、测试和摘要不能授权/);
+ assert.match(rendered, /无专项判断缺口时只读点名方法/);
  const mainline = rendered.match(/^## 目标到验收\n([\s\S]*?)(?=^## )/m);
  assert(mainline, "the installed entry must provide a complete default path");
- assert(!/(?:verification|project-continuity|completion)\.md/.test(mainline[1]),
-  "the default path must not require opening supplementary protocols");
- assert(/原命令和参数/.test(mainline[1]), "the default path must carry the original command and arguments");
+ assert.match(mainline[1], /先读用户原指令并完整读适用项目指令/);
+ assert.match(mainline[1], /用原命令和参数复现/);
+ assert.match(mainline[1], /沿消费者核对原验收，按原命令和参数复验/);
+ assert.match(mainline[1], /失败先返修/);
+ assert.match(mainline[1], /分报实施、本地检查、业务或外部验收和交付/);
+
  const guidance = rendered.indexOf("## 按需查询");
  assert(guidance > (mainline.index ?? -1), "specialist queries must follow the default path");
- assert(!rendered.includes("skills/aidlc-acceptance-validation/SKILL.md"), "the entry must route optional acceptance by method ID");
- assert(rendered.includes("`aidlc-acceptance-validation`"), "the acceptance method must remain discoverable from the entry");
+ assert(!/(?:verification|project-continuity|completion)\.md|aidlc-acceptance-validation/.test(rendered),
+  "the entry should leave specialist commands and the optional acceptance method to its gap-specific routes");
  assert(rendered.includes("协议链接只按锚点取段"), "entry and standalone methods must share the scoped read rule");
- const expected = [
-  ["verification.md", "#先短回归再集中核验", "先短回归，再集中核验"],
-  ["project-continuity.md", "#核实实际代码基线", "核实实际代码基线"],
-  ["completion.md", "#收口与待验", "收口与待验"],
- ];
+ assert(rendered.includes("仅缺取段路径时查"), "known anchors should bypass the route index");
+
  const invocation = [...rendered.matchAll(/\x60node "<入口目录>\/([^"]+)" protocol\x60/g)];
  assert.equal(invocation.length, 1, "the entry must declare one shared protocol command");
  const [, tool] = invocation[0];
- const commands = [...rendered.matchAll(/^([a-z-]+\.md) "(#[^"]+)"$/gm)];
- assert.deepEqual(commands.map(([, file, selector]) => [file, selector]),
-  expected.map(([file, selector]) => [file, selector]), "the shared command must expose all three section selectors");
- for (const [index, [, file, selector]] of commands.entries()) {
-  const result = spawnSync(process.execPath, [path.resolve(path.dirname(entry), tool), "protocol", file, selector],
+ const routes = [...rendered.matchAll(/\]\([^)]*\/task-routing\.md#([^)]*)\)/g)].map(([, section]) => section);
+ const targets = [
+  ["澄清与规则", ["design-clarification.md#定向澄清", "project-rules.md#规则声明和匹配", "project-rules.md#项目工具与-mcp"]],
+  ["续作", ["project-continuity.md#核实实际代码基线", "project-continuity.md#继续未完成工作",
+   "project-continuity.md#外部操作结果恢复"]],
+  ["复验与收口", ["verification.md#先短回归再集中核验", "verification.md#沿既有验收引用查全影响",
+   "completion.md#收口与待验", "project-continuity.md#收敛重复资料"]],
+ ] as const;
+ assert.deepEqual(routes, targets.map(([title]) => title));
+ if (name !== "codex") return;
+
+ const get = (file: string, anchor: string) => {
+  const result = spawnSync(process.execPath, [path.resolve(path.dirname(entry), tool), "protocol", file, "#" + anchor],
    { cwd: root, encoding: "utf8", windowsHide: true });
   assert.equal(result.status, 0, result.stderr);
   const response = JSON.parse(result.stdout);
-  const title = expected[index][2];
   assert.equal(response.file, "knowledge/protocols/" + file);
-  assert.deepEqual(response.sections.map((section: { title: string }) => section.title), [title]);
-  assert.deepEqual(response.sections[0].content.match(/^## .+$/gm), ["## " + title]);
-  if (file === "completion.md") {
-   assert(!response.sections[0].content.includes("aidlc-acceptance-validation"), "ordinary closeout must not direct agents to the method body");
+  assert.equal(response.sections.length, 1, file + " should return only the requested section");
+  const [section] = response.sections;
+  const headings = [...section.content.matchAll(/^(#{1,6}) (.+)$/gm)];
+  assert.equal(headings[0]?.[2], section.title);
+  assert(headings.slice(1).every(([, markers]) => markers.length > headings[0][1].length), file);
+  return section as { title: string; content: string };
+ };
+ for (const [title, expected] of targets) {
+  const section = get("task-routing.md", title);
+  assert.equal(section.title, title);
+  const links = [...section.content.matchAll(/\]\(([^)]+)\)/g)].map(([, link]) => link);
+  assert.deepEqual(links, expected);
+  for (const link of links) {
+   const [file, anchor] = link.split("#");
+   assert.equal(slug(get(file, anchor).title), anchor, link);
+  }
+  if (title === "复验与收口") {
+   assert.match(section.content, /独立审查口径、跨端覆盖或证据时加载 \x60aidlc-acceptance-validation\x60/);
+   assert(!get("completion.md", "收口与待验").content.includes("aidlc-acceptance-validation"));
   }
  }
+ assert.equal(get("permissions.md", "实际授权").title, "实际授权");
 }
 
 function checkPortableLoading(base: string) {
@@ -204,7 +228,7 @@ for(const name of fs.readdirSync("harness")){
  const embedded=rendered.slice(parts[0].length,-parts[1].length);
  assert.equal(resolveLinks(embedded,path.dirname(entry)),resolveLinks(sourceRules,path.join(base,"knowledge/protocols")),`${name}: entry must inline the standalone rules with equivalent links`);
  assert(!rendered.includes("{{"),`${name}: unresolved entry template`);
- checkEntryProtocolCommands(entry, rendered);
+ checkEntryProtocolCommands(entry, rendered, name);
  for(const mapping of manifest.coreDirs)for(const file of walk(path.join(root,"core",mapping.src))){const target=path.join(base,mapping.dst,path.relative(path.join(root,"core",mapping.src),file));assert.deepEqual(fs.readFileSync(target),fs.readFileSync(file),target);files++;}
  const distributed=walk(output);assert(distributed.length<75,`${name}: distribution unexpectedly expanded`);
  for(const file of distributed){
