@@ -6,7 +6,7 @@ triggers: UI 原型, HTML Mock, 页面原型, 交互原型, UI mock, 页面 Mock
 
 # UI Mock
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 复用确认设计、CSS、组件和素材，只补齐影响结果的页面、状态、尺寸和视觉信息。复杂批次按实际需要拆分。
 

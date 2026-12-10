@@ -6,7 +6,7 @@ triggers: 用户故事, 故事生成, 验收标准, 用户场景, user story, ac
 
 # 用户故事
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从已确认需求和原故事补用户目标、成功、失败与边界验收。关键未知用[定向澄清](../../knowledge/protocols/design-clarification.md#定向澄清)。
 

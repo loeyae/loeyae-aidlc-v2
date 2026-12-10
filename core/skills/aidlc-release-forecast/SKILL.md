@@ -6,7 +6,7 @@ triggers: 项目排期, 粗粒度排期, 排期预测, 交付预测, 发布预�
 
 # 澄清后粗粒度排期预测能力
 
-<!-- aidlc:standalone -->本方法正文已读，直接使用。缺[共用规则](../../knowledge/protocols/host-execution.md)时只补共用规则。
+<!-- aidlc:standalone -->本方法正文已读，直接使用。仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 ## 最小输入
 

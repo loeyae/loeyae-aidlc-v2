@@ -6,7 +6,7 @@ triggers: 画图, 图表设计, 业务流程图, 系统架构图, 架构图, 流
 
 # 图表设计
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从确认语义或实际代码定节点和关系。默认在原 Markdown 用 Mermaid，用户明确要求时交付可编辑 SVG。
 

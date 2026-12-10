@@ -6,7 +6,7 @@ triggers: DOCX 美化, Word 美化, 文档美化, DOCX 检查, Word 样式, docx
 
 # DOCX 保守美化能力
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 ## 定位
 

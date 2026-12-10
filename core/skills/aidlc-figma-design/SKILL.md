@@ -6,7 +6,7 @@ triggers: Figma, Figma 设计, UI 设计稿, 外部设计稿, Figma 页面
 
 # Figma 设计
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 通过宿主工具读指定节点，按授权修改。缺工具或权限时使用已有导出稿并说明缺口。
 

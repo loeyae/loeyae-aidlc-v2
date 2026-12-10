@@ -5,7 +5,7 @@ description: "按原始目标与 AC 执行约定业务验收，核对真实行�
 
 # 验收执行
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 按[验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)逐端核对覆盖，UI 走[视觉核验](../../knowledge/protocols/verification.md#ui-视觉与状态核验)。使用约定数据及环境。
 

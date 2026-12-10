@@ -6,7 +6,7 @@ triggers: 代码审查, 代码评审, Code Review, code review, Spec 审查, Sta
 
 # 代码审查
 
-<!-- aidlc:standalone -->本方法正文已读，直接使用。缺[共用规则](../../knowledge/protocols/host-execution.md)时只补共用规则。
+<!-- aidlc:standalone -->本方法正文已读，直接使用。仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从实际 diff、原需求和适用验证查需求符合性、正确性、安全及维护影响。涉及测试、验收、规则、验证器或 CI，运行 `node "<分发根>/tools/aidlc-query.mjs" protocol verification.md "检查标准与行为评估"`，核对原依据、覆盖变化及替代验证。
 

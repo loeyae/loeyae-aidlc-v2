@@ -6,6 +6,6 @@ triggers: 逆向工程, 存量系统分析, 代码库分析, 架构发现, rever
 
 # 存量分析
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从指定仓库及问题查包、配置、入口和实际调用链，沿依赖补充技术栈与行为。分别标记代码事实、运行证据与推断。交付关键路径、依据和未知项到对话或原架构说明，完整文档按要求生成，必要图示优先 Mermaid。

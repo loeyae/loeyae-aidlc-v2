@@ -49,7 +49,9 @@ for (const { id, path } of catalog) {
  assert.equal(warm.method.id, id);
  assert.equal(warm.method.source, path);
  assert(!/^(?:<!-- aidlc:standalone -->|未加载时先读\[共用规则\])/m.test(warm.method.content));
- assert.equal(readMethod(id).split("../../knowledge/protocols/host-execution.md").length - 1, 1, id + " standalone uses one shared-rule source");
+ const direct = readMethod(id);
+ assert.equal(direct.split("../../knowledge/protocols/host-execution.md").length - 1, 1, id + " standalone uses one shared-rule source");
+ assert.match(direct, /^<!-- aidlc:standalone -->[^\n]*仅独立调用且缺共用规则时补读/m, id + " must not reread the entry's rules");
  assert(!warm.method.content.includes("../../knowledge/protocols/host-execution.md"), id + " loaded method reuses the active rules");
  assert.deepEqual(loadMethod(id), { commonRules, ...warm });
 }

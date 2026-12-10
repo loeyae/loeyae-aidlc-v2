@@ -6,7 +6,7 @@ triggers: 部署配置验证, 交付配置校验, 发布配置检查, deployment
 
 # 部署配置验证
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 用目标环境对应的解析器、校验器或 dry-run 核对制品、端口、依赖、变量、权限和密钥暴露。契约或安全细节查[工程检查](../../knowledge/protocols/engineering-checks.md#风险与检查)。
 

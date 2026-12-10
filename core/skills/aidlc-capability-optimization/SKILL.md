@@ -5,7 +5,7 @@ description: "按真实问题或可测目标优化已有 Skill、Tool、Workflow
 
 # 能力优化
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 选本次操作并沿同一入口复验。
 

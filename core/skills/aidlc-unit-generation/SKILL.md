@@ -6,7 +6,7 @@ triggers: 工作单元, 单元拆分, 依赖矩阵, 故事映射, 工作单元�
 
 # 任务拆分
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 仅在有实际依赖或独立验证价值时拆分，优先复用原任务和形成可验收的业务增量。
 

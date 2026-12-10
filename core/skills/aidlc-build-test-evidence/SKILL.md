@@ -6,7 +6,7 @@ triggers: 构建测试证据, 测试证据, 构建证据, 生成测试报告, bu
 
 # 构建与测试
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从项目脚本、配置和用例取原命令、参数及前置条件。复验范围待定时取段 `node "<分发根>/tools/aidlc-query.mjs" protocol verification.md "#先短回归再集中核验"`。按[实际影响](../../knowledge/protocols/verification.md#按实际影响验证)核对消费者、验收、hook 与构建覆盖。
 

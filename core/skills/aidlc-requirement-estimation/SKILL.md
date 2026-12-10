@@ -6,7 +6,7 @@ triggers: 需求估算, 工作量估算, 人天估算, 功能点估算, 功能�
 
 # 需求清单工作量粗估能力
 
-<!-- aidlc:standalone -->本方法正文已读，直接使用。缺[共用规则](../../knowledge/protocols/host-execution.md)时只补共用规则。
+<!-- aidlc:standalone -->本方法正文已读，直接使用。仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 ## 最小输入
 

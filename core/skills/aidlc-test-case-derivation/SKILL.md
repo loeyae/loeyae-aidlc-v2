@@ -6,7 +6,7 @@ triggers: 测试用例派生, UC-D, 测试场景, 验收测试设计, test case 
 
 # 测试派生
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从要求、实现和原测试沿[验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)查全候选、影响及差集，核对前置、失败、边界、并发和消费者。遗漏回原权威记录。
 

@@ -6,7 +6,7 @@ triggers: 系统化调试, 根因分析, 故障定位, 问题排查, debugging, 
 
 # 系统化调试
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 从真实错误、代码和环境取得可区分的复现。明显问题直接修，复杂或重复问题用可证伪的预测检验假设，重复失败则收窄复现或改诊断。
 

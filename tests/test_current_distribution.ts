@@ -15,6 +15,10 @@ function checkEntryProtocolCommands(entry: string, rendered: string) {
  const methodLoader = rendered.indexOf("aidlc-methods.ts");
  assert(methodReuse >= 0 && methodReuse < methodLoader, "body reuse must precede the installed method loader");
  assert(rendered.includes("仅缺正文时加载"), "catalog metadata alone must keep the method loader available");
+ assert.match(rendered, /共用规则已内嵌[^\n]*无需再读 `host-execution\.md`/);
+ assert.match(rendered, /先核对任务材料，再按缺口选方法/);
+ assert.match(rendered, /授权已明确时直接沿用[^\n]*仅授权来源或适用范围待核时查\[实际授权\]/);
+ assert.match(rendered, /原命令与验收明确时直接执行/);
  const mainline = rendered.match(/^## 目标到验收\n([\s\S]*?)(?=^## )/m);
  assert(mainline, "the installed entry must provide a complete default path");
  assert(!/(?:verification|project-continuity|completion)\.md/.test(mainline[1]),

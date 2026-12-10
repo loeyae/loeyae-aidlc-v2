@@ -6,7 +6,7 @@ triggers: PRD, 产品需求文档, 需求文档合成, 需求整理, PRD synthes
 
 # PRD 合成
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 按读者和项目范围整理已确认的目标、角色、流程、需求及验收。先形成已知部分，影响行为或范围的未知按[定向澄清](../../knowledge/protocols/design-clarification.md#定向澄清)处理。
 

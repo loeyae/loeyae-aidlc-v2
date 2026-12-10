@@ -6,7 +6,7 @@ triggers: 架构设计, 应用设计, 组件设计, 服务设计, 应用服务�
 
 # 应用设计
 
-未加载时先读[共用规则](../../knowledge/protocols/host-execution.md)，已加载则复用。
+<!-- aidlc:standalone -->仅独立调用且缺共用规则时补读[共用规则](../../knowledge/protocols/host-execution.md)。
 
 存量按现有技术栈、分层、契约、数据及测试惯例设计，有调整时说明影响。新项目按确认的约束选择。写清本次组件职责、接口、数据流、依赖、非功能及基础设施约束，复用已有能力。
 
