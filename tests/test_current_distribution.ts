@@ -11,6 +11,13 @@ const resolveLinks=(text:string,from:string)=>text.replace(/\]\(([^)]+)\)/g,(lin
 const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,"").replace(/\s/g,"-");
 
 function checkEntryProtocolCommands(entry: string, rendered: string) {
+ const mainline = rendered.match(/^## 目标到验收\n([\s\S]*?)(?=^## )/m);
+ assert(mainline, "the installed entry must provide a complete default path");
+ assert(!/(?:verification|project-continuity|completion)\.md/.test(mainline[1]),
+  "the default path must not require opening supplementary protocols");
+ assert(/原命令和参数/.test(mainline[1]), "the default path must carry the original command and arguments");
+ const guidance = rendered.indexOf("## 按需查询");
+ assert(guidance > (mainline.index ?? -1), "specialist queries must follow the default path");
  assert(!rendered.includes("skills/aidlc-acceptance-validation/SKILL.md"), "the entry must route optional acceptance by method ID");
  assert(rendered.includes("`aidlc-acceptance-validation`"), "the acceptance method must remain discoverable from the entry");
  const expected = [
