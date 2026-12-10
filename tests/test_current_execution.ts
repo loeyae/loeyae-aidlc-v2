@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evaluateCompletion, type CompletionInput } from "../core/tools/aidlc-completion.js";
-import { methodCatalog, readMethod } from "../core/tools/aidlc-methods.js";
+import { loadMethod, methodCatalog, readMethod } from "../core/tools/aidlc-methods.js";
 const met = (id: string) => ({id, status: "met" as const, evidence: `actual-output:${id}`});
 const complete = (): CompletionInput => ({scope:"CR:form-validation",coverage:"complete",implementation:[met("field")],verification:[met("valid-invalid-boundary")],acceptance:[met("behavior")]});
 assert.equal(evaluateCompletion().overall,"not_evaluated");
@@ -23,6 +23,18 @@ assert.equal(evaluateCompletion(complete()).permissions_granted,false);
 assert.throws(()=>evaluateCompletion({...complete(),approved:true}),/Unknown/);
 assert.throws(()=>evaluateCompletion({...complete(),verification:[met("dup"),met("dup")]}),/duplicate/);
 const catalog=methodCatalog();assert.equal(catalog.length,23);assert(catalog.every(m=>!Object.hasOwn(m,"content")));
+const index = fs.readFileSync("core/knowledge/methods.md", "utf8");
+const links = index.split(/\r?\n/).filter(line => line.startsWith("- [aidlc-"));
+assert.deepEqual(links, catalog.map(({id, path, description}) => "- [" + id + "](../" + path + ")：" + description));
+const commonRules = { source: "knowledge/protocols/host-execution.md", content: fs.readFileSync("core/knowledge/protocols/host-execution.md", "utf8") };
+for (const { id, path } of catalog) {
+ const warm = loadMethod(id, true);
+ assert.deepEqual(Object.keys(warm), ["method"]);
+ assert.equal(warm.method.id, id);
+ assert.equal(warm.method.source, path);
+ assert(!/^(?:<!-- aidlc:standalone -->|未加载时先读\[共用规则\])/m.test(warm.method.content));
+ assert.deepEqual(loadMethod(id), { commonRules, ...warm });
+}
 const method=readMethod("aidlc-application-design");assert(method.includes("组件"));assert(!method.includes("aidlc-figma-design"));
 assert.equal(catalog.find(m=>m.id==="aidlc-acceptance-validation")?.path,"skills/aidlc-acceptance-validation/SKILL.md");
 assert(readMethod("aidlc-acceptance-validation").includes("../../knowledge/protocols/completion.md"));
@@ -61,6 +73,22 @@ try{
  const result=cli(["assess","--input","result.json"]);assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).overall,"complete");
  fs.writeFileSync(path.join(project,"handoff.md"),"actual verification: validation.log; existing authorization reused");
  assert.equal(cli(["assess","--input","result.json"]).stdout,result.stdout,"a pure delivery record does not change the supplied validation facts");
+ // Projection reports supplied facts without executing their evidence or changing the project.
+ fs.writeFileSync(path.join(project,"projection-probe.cjs"),"require('node:fs').writeFileSync('projection-ran', 'bad');\n");
+ input.verification[0].evidence="node projection-probe.cjs";
+ fs.writeFileSync(path.join(project,"result.json"),JSON.stringify(input));
+ const retainedFacts = fs.readFileSync(path.join(project,"result.json"));
+ for (const args of [["assess","--input","result.json"],["work"]]) {
+  const readOnly=cli(args);
+  assert.equal(readOnly.status,0,readOnly.stderr);
+  const view=JSON.parse(readOnly.stdout);
+  const projection=args[0]==="work"?view.completion:view;
+  assert.equal(projection.authoritative,false);
+  assert.equal(projection.permissions_granted,false);
+  assert.equal(projection.overall,args[0]==="work"?"not_evaluated":"complete");
+ }
+ assert.deepEqual(fs.readFileSync(path.join(project,"result.json")),retainedFacts);
+ assert(!fs.existsSync(path.join(project,"projection-ran")));
  input.verification[0].status="stale";fs.writeFileSync(path.join(project,"result.json"),JSON.stringify(input));assert.equal(JSON.parse(cli(["assess","--input","result.json"]).stdout).overall,"incomplete");
  assert.notEqual(cli(["assess","--input","../outside.json"]).status,0);
  assert.deepEqual(fs.readFileSync(path.join(project,"aidlc/active/aidlc-state.md")),before);assert(!fs.existsSync(path.join(project,".aidlc")),"read-only helpers do not create workflow, grants or receipts");

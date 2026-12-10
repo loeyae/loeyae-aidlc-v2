@@ -9,11 +9,11 @@ description: "按原始目标与 AC 执行约定业务验收，核对真实行�
 
 从原始需求、已确认变更和约定验收恢复目标。沿[既有验收引用](../../knowledge/protocols/verification.md#沿既有验收引用查全影响)核对未实现或未测试的行为、直接消费者及必要集成。
 
-按本次证据缺口选取所需协议章节。用 `node "<分发根>/tools/aidlc-query.mjs" protocol verification.md "#先短回归再集中核验"` 取得所需正文，可合并多个章节标题或链接锚点。
+按[验证顺序](../../knowledge/protocols/verification.md#先短回归再集中核验)选取所需章节。
 
 按[完成判定](../../knowledge/protocols/completion.md)核对原记录中未满足的条件和关闭依据。多端需求分别核实各端覆盖，包括后台与顾客端。
 
-核对每项验收的可观察结果、真实入口、环境与数据前提及权限。运行适用的项目检查，覆盖约定的安全、视觉与性能。UI 按[视觉与状态核验](../../knowledge/protocols/verification.md#ui-视觉与状态核验)检查。按[验证与复用规则](../../knowledge/protocols/verification.md#先短回归再集中核验)保留命令、输入、退出码、结果和缺口。约定真实环境时，以该环境的实际结果验收。
+核对可观察结果、真实入口、环境、数据及权限。运行约定检查，按[验证协议](../../knowledge/protocols/verification.md#按实际影响验证)保留命令、结果与缺口。UI 依[真实视觉核验](../../knowledge/protocols/verification.md#ui-视觉与状态核验)。约定真实环境时在该环境验收。
 
 依据原需求、独立算例或已知业务结果核对成功、失败、边界与消费者。按[检查标准](../../knowledge/protocols/verification.md#检查标准与行为评估)处理已确认的验收变更。高风险或跨边界变化采用独立于实现推理的复核，按现有协作授权使用宿主能力。
 
