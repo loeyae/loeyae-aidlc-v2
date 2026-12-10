@@ -34,8 +34,10 @@ function checkEntryProtocolCommands(entry: string, rendered: string, name: strin
  assert(guidance > (mainline.index ?? -1), "specialist queries must follow the default path");
  assert(!/(?:verification|project-continuity|completion)\.md|aidlc-acceptance-validation/.test(rendered),
   "the entry should leave specialist commands and the optional acceptance method to its gap-specific routes");
- assert(rendered.includes("协议链接只按锚点取段"), "entry and standalone methods must share the scoped read rule");
- assert(rendered.includes("仅缺取段路径时查"), "known anchors should bypass the route index");
+ assert.match(rendered, /缺判据才用 \x60aidlc-query\.mjs protocol\x60 按锚点取段/);
+ const directAnchor = rendered.indexOf("任务或已读方法给出锚点就直取，复用已取段");
+ const fallback = rendered.indexOf("缺锚点才查[");
+ assert(directAnchor >= 0 && directAnchor < fallback, "known anchors must go straight to their protocol before the fallback index");
 
  const invocation = [...rendered.matchAll(/\x60node "<入口目录>\/([^"]+)" protocol\x60/g)];
  assert.equal(invocation.length, 1, "the entry must declare one shared protocol command");
@@ -126,6 +128,17 @@ function checkPortableLoading(base: string) {
   const actualAnchors = [...selectors.matchAll(/"(#[^"]+)"/g)].map(([, anchor]) => anchor);
   assert.equal(actualFile, file);
   assert.deepEqual(actualAnchors, anchors);
+  assert(!method.content.includes("task-routing.md"), id + " must send known anchors straight to the target protocol");
+  if (id === "aidlc-continuity") {
+   const known = method.content.indexOf("权威结果与下一步已明确时直接沿用");
+   assert(known >= 0 && known < (invocation.index ?? -1), "settled recovery must bypass the protocol lookup");
+   assert(method.content.includes("只传缺项锚点"), "one missing recovery detail must not require both sections");
+   for (const [index, anchor] of actualAnchors.entries()) {
+    const one = get("aidlc-query.mjs", ["protocol", actualFile, anchor]);
+    assert.deepEqual(one.sections.map((section: { title: string }) => section.title), [titles[index]]);
+   }
+  }
+  if (id === "aidlc-handoff") assert.match(method.content, /按已有状态交接[^。\n]*。收口判据待核才取段/);
   const response = get("aidlc-query.mjs", ["protocol", actualFile, ...actualAnchors]);
   assert.equal(response.file, "knowledge/protocols/" + file);
   assert.deepEqual(response.sections.map((section: { title: string }) => section.title), titles);
