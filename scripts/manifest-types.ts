@@ -33,6 +33,11 @@ export interface PluginConfig {
   kind: string;
 }
 
+export interface EntryOptions {
+  /** Host-specific entry description (what it does and when to use it) */
+  description?: string;
+}
+
 export interface HarnessManifest {
   /** Harness identifier (for example kiro-cli, claude, codebuddy, qoder, or zcode) */
   name: string;
@@ -45,6 +50,13 @@ export interface HarnessManifest {
   coreDirs: CoreDirMapping[];
   /** Harness-authored files (not from core/) to copy into dist */
   harnessFiles: HarnessFile[];
+
+  /** Host-specific rendering of the shared entry */
+  entry?: EntryOptions;
+  /** Rewrite distributed method skills for a host's own skill front matter and path variables */
+  skillStyle?: "claude";
+  /** Harness files whose `version` field is set from package.json at build time */
+  versionedFiles?: string[];
 
   /** Plugin configuration for this harness */
   plugin?: PluginConfig;

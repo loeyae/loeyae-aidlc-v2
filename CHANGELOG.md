@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.41 — 2026-12-22
+
+- 兼容 Claude Code CLI 与 Claude Desktop：Claude 插件入口描述改为默认交付流程，并新增 SessionStart 提示钩子（会话开始、清空、压缩后输出提示，不拦截操作）；方法触发词改写为 Claude 识别的 `when_to_use`。工具与命令沿用现有模式，仍依赖全局 `loeyae-aidlc` CLI。
+- Claude 插件版本随 `package.json` 自动写入。
+- Claude 安装器按 `claude plugin list --json` 区分首次安装与更新，并检查安装、更新退出码；新增 `--project`（`--target` 保留）；新增 `loeyae-aidlc package --harness claude` 生成 Claude Desktop 上传用 zip；检测到 Claude Desktop 时给出上传提示。
+
 ## 5.0.40 — 2026-12-10
 
 - 修复 macOS 上 `install --all` 漏检 ChatGPT.app 内置 Codex CLI 的问题。即使 `codex` 未加入 `PATH`，也能识别宿主并安装 AIDLC Skill。

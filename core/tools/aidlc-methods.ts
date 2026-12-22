@@ -3,6 +3,7 @@ import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = new URL("../", import.meta.url);
+/** Defined as `true` only inside the self-contained portable bundle, where every module shares one URL. */
 const byteLimit = 64 * 1024;
 const commonRulesPath = "knowledge/protocols/host-execution.md";
 const methodPreambles = /^<!-- aidlc:standalone -->[^\r\n]*(?:\r?\n){1,2}|^未加载时先读\[共用规则\]\(\.\.\/\.\.\/knowledge\/protocols\/host-execution\.md\)，已加载则复用。\r?\n\r?\n/gm;
@@ -20,7 +21,8 @@ function methodSource(id: string) {
   const file = new URL(source, root);
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.size > byteLimit) throw Error("Unsafe method file");
-  return { id, source, content: readFileSync(file, "utf8") };
+  const content = readFileSync(file, "utf8");
+  return { id, source, content };
 }
 
 export function readMethod(id: string) {

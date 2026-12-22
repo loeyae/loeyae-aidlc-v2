@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
+import JSZip from "jszip";
 import { runSync } from "../core/tools/aidlc-spawn";
 import { renderSkillEntry } from "../core/tools/aidlc-entry";
 import {
@@ -51,6 +52,7 @@ const APPLICATION_ROOTS = process.platform === "darwin"
 const CLAUDE_MARKETPLACE_NAME = "loeyae-aidlc";
 const CLAUDE_GLOBAL_MARKETPLACE_ROOT = resolve(HOME, ".claude/plugins/loeyae-aidlc-marketplace");
 const CLAUDE_GLOBAL_PLUGIN_ROOT = resolve(CLAUDE_GLOBAL_MARKETPLACE_ROOT, "plugins/loeyae-aidlc");
+const CLAUDE_DESKTOP_UPLOAD_HINT = "Claude Desktop: run `loeyae-aidlc package --harness claude` and upload the zip under Plugins → Add → Upload plugin (tasks, chats and Code sessions).";
 const OPENCODE_GLOBAL_CONFIG_ROOT = resolve(HOME, ".config/opencode");
 const OPENCODE_GLOBAL_PLUGIN_PATH = resolve(OPENCODE_GLOBAL_CONFIG_ROOT, "plugins/loeyae-aidlc.js");
 const OPENCODE_GLOBAL_ASSET_ROOT = resolve(OPENCODE_GLOBAL_CONFIG_ROOT, "loeyae-aidlc");
@@ -94,7 +96,7 @@ const HARNESS_DESCRIPTIONS: Record<string, string> = {
   "kiro-crew": "Kiro Crew Dashboard (global skill)",
   "kiro-ide": "Kiro IDE (shared global Agent Skill)",
   "kiro-cli": "Kiro CLI (shared global Agent Skill)",
-  claude: "Claude Code (official user/project plugin)",
+  claude: "Claude Code CLI + Claude Desktop (user/project plugin; Desktop upload via `package --harness claude`)",
   opencode: "OpenCode (global plugin)",
   codex: "Codex (global skill)",
   codebuddy: "WorkBuddy Enterprise / CodeBuddy (official plugin)",
@@ -199,6 +201,16 @@ function applicationPaths(...relativePaths: string[]): string[] {
 
 function windowsDesktopEvidence(harness: WindowsDesktopHarness): string | undefined {
   return firstExistingPath(windowsDesktopHostPaths(harness));
+}
+
+/** Claude Desktop install locations; the app has no plugin CLI, so this only drives upload guidance. */
+function claudeDesktopEvidence(): string | undefined {
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  return firstExistingPath([
+    ...(localAppData ? [resolve(localAppData, "AnthropicClaude/claude.exe"), resolve(localAppData, "Programs/Claude/Claude.exe")] : []),
+    ...machineProgramFilesRoots().map((root) => resolve(root, "Claude/Claude.exe")),
+    ...applicationPaths("Claude.app"),
+  ]);
 }
 
 // Windows synthesizes ProgramFiles, ProgramW6432 and ProgramFiles(x86) in every child process from
@@ -325,6 +337,8 @@ function detectAvailableHarnesses(): string[] {
   }
   console.log(`🔎 Detected supported hosts: ${available.length ? available.map(({ harness, evidence }) => `${harness} (${evidence})`).join(", ") : "none"}`);
   if (unavailable.length) console.log(`⏭️  Skipping unavailable hosts: ${unavailable.join(", ")}`);
+  const desktop = claudeDesktopEvidence();
+  if (desktop) console.log(`ℹ️  Claude Desktop found (${desktop}). ${CLAUDE_DESKTOP_UPLOAD_HINT}`);
   return available.map(({ harness }) => harness);
 }
 
@@ -419,8 +433,8 @@ function parseDeployOptions(args: string[], allowList: boolean): DeployOptions {
   if (options.harness && !HARNESS_INSTALL_PATHS[options.harness]) {
     throw new Error(`unknown harness "${options.harness}"; available: ${Object.keys(HARNESS_INSTALL_PATHS).join(", ")}`);
   }
-  if (options.project && !["kiro-ide", "kiro-cli", "codebuddy", "qoder", "deepseek"].includes(options.harness)) {
-    throw new Error("--project requires --harness kiro-ide, kiro-cli, codebuddy, qoder, or deepseek");
+  if (options.project && !["kiro-ide", "kiro-cli", "claude", "codebuddy", "qoder", "deepseek"].includes(options.harness)) {
+    throw new Error("--project requires --harness kiro-ide, kiro-cli, claude, codebuddy, qoder, or deepseek");
   }
   return options;
 }
@@ -605,9 +619,10 @@ function reportLegacyBackup(backup: LegacyInstallBackup): void {
   console.log(`🛟 Preserved legacy install backup: ${backup.target} → ${backup.backup}`);
 }
 
+/** Claude installs at user scope, or at project scope for `--project` (`--target` is the earlier spelling). */
 function getClaudeDeployment(customTarget: string): ClaudeDeployment {
   const projectRoot = customTarget
-    ? requireProjectDirectory(customTarget, "Claude --target must be an existing, non-symlink project directory")
+    ? requireProjectDirectory(customTarget, "Claude --project/--target must be an existing, non-symlink project directory")
     : "";
   const marketplaceRoot = customTarget ? resolve(projectRoot, ".claude/loeyae-aidlc-marketplace") : CLAUDE_GLOBAL_MARKETPLACE_ROOT;
   return {
@@ -625,11 +640,11 @@ function createClaudeCatalogSource(): { root: string; file: string } {
   const marketplace = {
     name: CLAUDE_MARKETPLACE_NAME,
     owner: { name: "Loeyae Team", url: "https://github.com/loeyae" },
-    description: "AWS-style lightweight AI-DLC plugin marketplace",
+    description: "Loeyae AI-DLC plugin marketplace",
     plugins: [{
       name: "loeyae-aidlc",
       source: "./plugins/loeyae-aidlc",
-      description: "Task-focused AI-DLC methods, on-demand references and actual verification using native host tools.",
+      description: "Goal-directed AI-DLC delivery for Claude Code and Claude Desktop: methods, on-demand references and actual verification with native host tools.",
       version: PKG.version,
     }],
   };
@@ -637,16 +652,46 @@ function createClaudeCatalogSource(): { root: string; file: string } {
   return { root, file };
 }
 
+/** Installed state at the deployment scope, or undefined when this Claude Code cannot report it. */
+function claudePluginInstalled(deployment: ClaudeDeployment, pluginRef: string): boolean | undefined {
+  let listed: unknown;
+  try {
+    listed = runExternalJson("claude", ["plugin", "list", "--json"], deployment.cwd, "Claude Code plugin list");
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(listed)) return undefined;
+  return listed.some((entry) => isRecord(entry) && entry.id === pluginRef
+    && (entry.scope === undefined || entry.scope === deployment.scope));
+}
+
 function registerClaudePlugin(deployment: ClaudeDeployment): void {
+  if (!commandOnPath("claude")) {
+    throw new Error(`Claude Code CLI (claude) not found on PATH; install it to register the plugin. ${CLAUDE_DESKTOP_UPLOAD_HINT}`);
+  }
   const addStatus = runExternal("claude", ["plugin", "marketplace", "add", deployment.marketplaceRoot, "--scope", deployment.scope], deployment.cwd);
   if (addStatus !== 0) throw new Error(`Claude Code marketplace registration failed: ${deployment.marketplaceRoot}`);
   const pluginRef = `loeyae-aidlc@${CLAUDE_MARKETPLACE_NAME}`;
-  const installStatus = runExternal("claude", ["plugin", "install", pluginRef, "--scope", deployment.scope], deployment.cwd);
-  const updateStatus = runExternal("claude", ["plugin", "update", pluginRef, "--scope", deployment.scope], deployment.cwd);
-  if (updateStatus !== 0) throw new Error(`Claude Code plugin install/update failed: ${pluginRef}`);
-  console.log(installStatus === 0
-    ? `🔌 Claude Code plugin registered and refreshed (${deployment.scope} scope): ${pluginRef}`
-    : `🔌 Claude Code existing plugin refreshed (${deployment.scope} scope): ${pluginRef}`);
+  const scope = ["--scope", deployment.scope];
+  const installed = claudePluginInstalled(deployment, pluginRef);
+  if (installed === false) {
+    // Fresh install: the marketplace copy is already current, so no update is needed.
+    if (runExternal("claude", ["plugin", "install", pluginRef, ...scope], deployment.cwd) !== 0) {
+      throw new Error(`Claude Code plugin install failed: ${pluginRef}`);
+    }
+    console.log(`🔌 Claude Code plugin installed (${deployment.scope} scope): ${pluginRef}`);
+    return;
+  }
+  if (installed === undefined) {
+    // Older Claude Code without `plugin list --json`: install is idempotent (exit 0 when already installed).
+    if (runExternal("claude", ["plugin", "install", pluginRef, ...scope], deployment.cwd) !== 0) {
+      throw new Error(`Claude Code plugin install failed: ${pluginRef}`);
+    }
+  }
+  if (runExternal("claude", ["plugin", "update", pluginRef, ...scope], deployment.cwd) !== 0) {
+    throw new Error(`Claude Code plugin update failed: ${pluginRef}`);
+  }
+  console.log(`🔌 Claude Code plugin ${installed ? "updated" : "installed and refreshed"} (${deployment.scope} scope): ${pluginRef}`);
 }
 
 function unregisterClaudePlugin(deployment: ClaudeDeployment): void {
@@ -999,7 +1044,7 @@ function installOne(harness: string, customTarget: string, projectTarget: string
   }
 
   if (harness === "claude") {
-    const deployment = getClaudeDeployment(customTarget);
+    const deployment = getClaudeDeployment(customTarget || projectTarget);
     const catalog = createClaudeCatalogSource();
     try {
       installManagedAssets(owner, [
@@ -1046,7 +1091,7 @@ function managedTargetsFor(harness: string, customTarget: string, projectTarget:
   if (harness === "zcode" && !customTarget) return [ZCODE_GLOBAL_SKILL_ROOT];
   if (harness === "opencode" && !customTarget) return [OPENCODE_GLOBAL_ASSET_ROOT, OPENCODE_GLOBAL_PLUGIN_PATH];
   if (harness === "claude") {
-    const deployment = getClaudeDeployment(customTarget);
+    const deployment = getClaudeDeployment(customTarget || projectTarget);
     return [deployment.pluginRoot, deployment.catalogPath];
   }
   return [customTarget ? resolve(customTarget) : HARNESS_INSTALL_PATHS[harness]];
@@ -1104,7 +1149,7 @@ function uninstallOne(harness: string, customTarget: string, projectTarget: stri
     return;
   }
   if (harness === "claude") {
-    const deployment = getClaudeDeployment(customTarget);
+    const deployment = getClaudeDeployment(customTarget || projectTarget);
     const removed = uninstallManagedAssets(owner, targets, () => unregisterClaudePlugin(deployment));
     console.log(removed ? `✅ Uninstalled ${harness}` : `ℹ️  ${harness} is not owned by this installer; preserved existing files.`);
     return;
@@ -1208,6 +1253,36 @@ function deploy(args: string[], operation: "install" | "uninstall"): void {
   else uninstallOne(harness, options.target, options.project);
 }
 
+/** Zip the Claude plugin for Claude Desktop (Plugins → Add → Upload plugin). */
+async function packagePlugin(args: string[]): Promise<void> {
+  let harness = "", output = process.cwd();
+  for (let index = 0; index < args.length; index++) {
+    const value = args[index + 1];
+    if (args[index] === "--harness" && value) { harness = value; index++; }
+    else if (args[index] === "--output" && value) { output = resolve(value); index++; }
+    else throw new Error("package --harness claude [--output <directory>]");
+  }
+  if (harness !== "claude") throw new Error("package currently supports --harness claude (Claude Desktop upload)");
+  const distRoot = ensureDist(harness);
+  if (existsSync(resolve(distRoot, "bin"))) throw new Error("Claude Desktop refuses plugins with a top-level bin/ directory");
+  const zip = new JSZip();
+  const add = (directory: string, prefix: string): void => {
+    for (const name of readdirSync(directory).sort()) {
+      const absolute = resolve(directory, name), relativePath = `${prefix}${name}`;
+      const stat = lstatSync(absolute);
+      if (stat.isSymbolicLink()) throw new Error(`plugin package cannot contain symlinks: ${absolute}`);
+      if (stat.isDirectory()) add(absolute, `${relativePath}/`);
+      else zip.file(`loeyae-aidlc/${relativePath}`, readFileSync(absolute), { date: new Date(0) });
+    }
+  };
+  add(distRoot, "");
+  if (!existsSync(output) || !lstatSync(output).isDirectory()) throw new Error(`--output must be an existing directory: ${output}`);
+  const file = resolve(output, `loeyae-aidlc-claude-${PKG.version}.zip`);
+  writeFileSync(file, await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+  console.log(`📦 Claude plugin package: ${file}`);
+  console.log("   Claude Desktop: Plugins → Add → Upload plugin, then start a new task, chat or Code session.");
+}
+
 function help(): void {
   console.log(`loeyae-aidlc v${PKG.version} — goal-directed host execution
 
@@ -1220,6 +1295,7 @@ function help(): void {
   mcp list|inspect|call|read                  Project-owned MCP connections
   docx --help | export --help                Independent document tools
   install | uninstall [--harness <name>]     Ownership-protected host installation
+  package --harness claude [--output <dir>]  Zip the plugin for Claude Desktop upload
   build --all | --harness <name>             Generate current host distributions
   help [tools|docx|export|migration]
   version
@@ -1253,6 +1329,7 @@ async function main([command, ...rest]: string[]): Promise<void> {
     case "export": run("core/tools/aidlc-export.ts", rest); break;
     case "install": deploy(rest, "install"); break;
     case "uninstall": deploy(rest, "uninstall"); break;
+    case "package": await packagePlugin(rest); break;
     case "build": run("scripts/build.ts", rest); break;
     case "version": case "--version": case "-v": console.log(`loeyae-aidlc v${PKG.version}`); break;
     case "help": case "--help": case "-h": case undefined: topicHelp(rest[0]); break;

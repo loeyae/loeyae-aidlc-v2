@@ -12,7 +12,8 @@
  *   3. Copy coreDirs from core/ into dist/<name>/<harnessDir>/
  *   4. Copy harnessFiles from harness/<name>/ into dist/<name>/
  *   5. Apply rulesRename if configured
- *   6. Assemble core/ENTRY.md with the shared execution rules and report the result
+ *   6. Inject package version and adapt skill front matter where declared
+ *   7. Assemble core/ENTRY.md with the shared execution rules and report the result
  * dist is disposable build output, included in release tarballs, never in Git.
  */
 
@@ -21,13 +22,14 @@ import { join, resolve, dirname, relative, isAbsolute } from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import type { HarnessManifest } from "./manifest-types.ts";
 import { generateMethods } from "./generate-methods.js";
-import { renderSkillEntry } from "../core/tools/aidlc-entry.js";
+import { adaptClaudeSkill, renderSkillEntry } from "../core/tools/aidlc-entry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const CORE_DIR = join(ROOT, "core");
 const HARNESS_DIR = join(ROOT, "harness");
 const DIST_DIR = join(ROOT, "dist");
+const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
 
 const ALL_HARNESSES = readdirSync(HARNESS_DIR).filter((d) =>
   existsSync(join(HARNESS_DIR, d, "manifest.ts"))
@@ -103,12 +105,28 @@ async function buildHarness(name: string) {
     }
   }
 
+  // Release metadata follows package.json instead of a second hand-maintained copy.
+  for (const file of manifest.versionedFiles ?? []) {
+    const target = join(harnessOutDir, file);
+    const { version: _previous, ...fields } = JSON.parse(readFileSync(target, "utf8"));
+    const [name, ...rest] = Object.entries(fields);
+    writeFileSync(target, `${JSON.stringify(Object.fromEntries([name, ["version", PKG.version], ...rest]), null, 2)}\n`);
+  }
+
+  if (manifest.skillStyle === "claude") {
+    for (const id of readdirSync(join(harnessOutDir, "skills"))) {
+      const file = join(harnessOutDir, "skills", id, "SKILL.md");
+      if (existsSync(file)) writeFileSync(file, adaptClaudeSkill(readFileSync(file, "utf8")));
+    }
+  }
+
   const entryPath = join(outDir, manifest.skillEntryPath);
   const prefix = relative(dirname(entryPath), harnessOutDir).replaceAll("\\", "/");
   const entry = renderSkillEntry(
     readFileSync(join(CORE_DIR, "ENTRY.md"), "utf8"),
     readFileSync(join(CORE_DIR, "knowledge/protocols/host-execution.md"), "utf8"),
     prefix ? `${prefix}/` : "",
+    manifest.entry,
   );
   mkdirSync(dirname(entryPath), { recursive: true });
   writeFileSync(entryPath, entry);

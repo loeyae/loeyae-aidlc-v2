@@ -1,0 +1,17 @@
+{
+  "description": "Loeyae AI-DLC: point new, cleared and compacted sessions at the default delivery entry. Prints context only; it never blocks.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Loeyae AI-DLC is installed and is the default delivery process here. For software delivery work (requirements, design, implementation, bug fixes, change requests, resuming unfinished work, review or acceptance), invoke the loeyae-aidlc skill first and follow its rules to choose methods. Requests unrelated to software delivery are not affected.'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

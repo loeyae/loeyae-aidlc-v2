@@ -1,7 +1,7 @@
 {
   "name": "loeyae-aidlc",
-  "description": "Task-focused AI-DLC methods, on-demand references and actual verification using native host tools.",
-  "version": "5.0.40",
+  "displayName": "Loeyae AI-DLC",
+  "description": "Goal-directed AI-DLC delivery for Claude Code and Claude Desktop: methods, on-demand references and actual verification with native host tools.",
   "author": {
     "name": "Loeyae Team"
   },
@@ -12,6 +12,6 @@
     "aidlc",
     "AI-DLC",
     "workflow",
-    "gates"
+    "delivery"
   ]
 }

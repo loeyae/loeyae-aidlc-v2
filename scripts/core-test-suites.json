@@ -58,6 +58,10 @@
   ],
   [
     "tsx",
+    "tests/test_claude_plugin.ts"
+  ],
+  [
+    "tsx",
     "tests/test_project_delivery.ts"
   ],
   [

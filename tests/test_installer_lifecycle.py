@@ -496,6 +496,7 @@ def test_opencode_multi_asset_transaction_and_uninstall() -> None:
 
 
 def test_claude_activation_refreshes_existing_plugin() -> None:
+    """Fresh installs run only `install`; existing installs run only `update`; old CLIs fall back to both."""
     with tempfile.TemporaryDirectory(prefix="aidlc-installer-claude-", dir=str(SCRATCH_ROOT)) as directory:
         root = Path(directory)
         fake_bin = root / "bin"
@@ -503,40 +504,55 @@ def test_claude_activation_refreshes_existing_plugin() -> None:
         command_log = root / "claude-commands.log"
         write_node_stub(fake_bin / "claude", (
             "log(env.CLAUDE_LOG, args.join(' '));\n"
+            "if (args[1] === 'list') {\n"
+            "  if (env.CLAUDE_LIST === 'unsupported') process.exit(1);\n"
+            "  process.stdout.write(env.CLAUDE_LIST === 'installed'\n"
+            "    ? JSON.stringify([{ id: 'loeyae-aidlc@loeyae-aidlc', version: '5.0.0', scope: 'user', enabled: true, installPath: '/x' }])\n"
+            "    : '[]');\n"
+            "  process.exit(0);\n"
+            "}\n"
+            "if (env.CLAUDE_INSTALL_FAIL === '1' && args[1] === 'install') process.exit(31);\n"
             "if (env.CLAUDE_UPDATE_FAIL === '1' && args[1] === 'update') process.exit(29);\n"
             "process.exit(0);\n"
         ))
         # Only the fake bin on PATH: prepending to the real PATH let an installed `claude` win over the stub.
         system_bin = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if os.name == "nt" else "/usr/bin:/bin"
         path = f"{fake_bin}{os.pathsep}{system_bin}"
-
-        home = root / "success-home"
-        home.mkdir()
-        installed = run_cli(home, ["install", "--harness", "claude"], {
-            "PATH": path,
-            "CLAUDE_LOG": str(command_log),
-        })
-        assert installed.returncode == 0, installed.stdout + installed.stderr
-        commands = command_log.read_text().splitlines()
         plugin_ref = "loeyae-aidlc@loeyae-aidlc --scope user"
-        assert commands[0].startswith("plugin marketplace add ")
-        assert commands[1] == f"plugin install {plugin_ref}"
-        assert commands[2] == f"plugin update {plugin_ref}"
-        assert "registered and refreshed" in installed.stdout
 
-        failed_home = root / "failed-home"
-        failed_home.mkdir()
-        failed = run_cli(failed_home, ["install", "--harness", "claude"], {
-            "PATH": path,
-            "CLAUDE_LOG": str(command_log),
-            "CLAUDE_UPDATE_FAIL": "1",
-        })
-        assert failed.returncode != 0 and "plugin install/update failed" in failed.stderr
-        marketplace = failed_home / ".claude" / "plugins" / "loeyae-aidlc-marketplace"
-        assert not (marketplace / "plugins" / "loeyae-aidlc").exists()
-        assert not (marketplace / ".claude-plugin" / "marketplace.json").exists()
-        state = failed_home / ".config" / "loeyae-aidlc" / "installations"
-        assert not list(state.glob("*.json"))
+        def install(name: str, extra: dict) -> tuple:
+            home = root / name
+            home.mkdir()
+            command_log.write_text("")
+            result = run_cli(home, ["install", "--harness", "claude"], {"PATH": path, "CLAUDE_LOG": str(command_log), **extra})
+            return home, result, command_log.read_text().splitlines()
+
+        _, fresh, commands = install("fresh-home", {})
+        assert fresh.returncode == 0, fresh.stdout + fresh.stderr
+        assert commands[0].startswith("plugin marketplace add ")
+        assert commands[1:] == ["plugin list --json", f"plugin install {plugin_ref}"], commands
+        assert "plugin installed (user scope)" in fresh.stdout
+
+        _, existing, commands = install("existing-home", {"CLAUDE_LIST": "installed"})
+        assert existing.returncode == 0, existing.stdout + existing.stderr
+        assert commands[1:] == ["plugin list --json", f"plugin update {plugin_ref}"], commands
+        assert "plugin updated (user scope)" in existing.stdout
+
+        _, legacy, commands = install("legacy-home", {"CLAUDE_LIST": "unsupported"})
+        assert legacy.returncode == 0, legacy.stdout + legacy.stderr
+        assert commands[1:] == ["plugin list --json", f"plugin install {plugin_ref}", f"plugin update {plugin_ref}"], commands
+
+        for name, extra, message in [
+            ("install-failed-home", {"CLAUDE_INSTALL_FAIL": "1"}, "plugin install failed"),
+            ("update-failed-home", {"CLAUDE_LIST": "installed", "CLAUDE_UPDATE_FAIL": "1"}, "plugin update failed"),
+        ]:
+            failed_home, failed, _ = install(name, extra)
+            assert failed.returncode != 0 and message in failed.stderr, failed.stdout + failed.stderr
+            marketplace = failed_home / ".claude" / "plugins" / "loeyae-aidlc-marketplace"
+            assert not (marketplace / "plugins" / "loeyae-aidlc").exists()
+            assert not (marketplace / ".claude-plugin" / "marketplace.json").exists()
+            state = failed_home / ".config" / "loeyae-aidlc" / "installations"
+            assert not list(state.glob("*.json"))
 
 
 def test_core_mcp_lifecycle() -> None:

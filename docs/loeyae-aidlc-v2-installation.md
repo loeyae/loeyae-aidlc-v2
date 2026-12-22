@@ -35,13 +35,25 @@ loeyae-aidlc install --all
 | --- | --- |
 | `kiro-crew` | Kiro Crew Dashboard（全局 skill） |
 | `kiro-ide` / `kiro-cli` | Kiro IDE / Kiro CLI（共享同一个全局 Agent Skill） |
-| `claude` | Claude Code（官方 user/project plugin） |
+| `claude` | Claude Code CLI（user/project plugin）与 Claude Desktop（`package --harness claude` 生成的 zip 在 Plugins → Add → Upload plugin 上传） |
 | `opencode` | OpenCode（全局 plugin） |
 | `codex` | Codex（全局 skill） |
 | `codebuddy` | WorkBuddy Enterprise / CodeBuddy（官方 plugin） |
 | `qoder` | Qoder CN IDE / Desktop / CLI |
 | `zcode` | ZCode |
 | `deepseek` | DeepSeek Harness / dsh（原生用户级或项目级 Skill） |
+
+### Claude Code 与 Claude Desktop
+
+Claude Code CLI 使用 `loeyae-aidlc install --harness claude`（`--project <目录>` 装到项目级）。插件带一个 SessionStart 提示钩子，在会话开始、清空和压缩后提醒默认先走 `loeyae-aidlc` 入口；它只输出文本，不拦截任何操作。工具布局与其它宿主一致：方法目录下的 `tools/`，以及全局 `loeyae-aidlc` CLI；因此使用前仍需按上文先全局安装 CLI。
+
+Claude Desktop 的任务、聊天和 Code 会话通过上传插件加载：
+
+```bash
+loeyae-aidlc package --harness claude --output <目录>
+```
+
+在 Claude Desktop 打开 Plugins → Add → Upload plugin，选择生成的 `loeyae-aidlc-claude-<版本>.zip`，然后新开会话。组织统一分发时，把解压后的插件目录交给管理员放到 `org-plugins/`（Windows 为 `C:\Program Files\Claude\org-plugins\`）。组织插件只作用于 Claude 标签页的任务和聊天，不作用于 Code 会话；Code 会话沿用 Claude Code 的插件。
 
 ### DeepSeek Harness
 

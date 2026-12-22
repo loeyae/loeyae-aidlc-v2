@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { adaptClaudeSkill, applyEntryOptions } from "../core/tools/aidlc-entry.js";
 const root=process.cwd();
 const walk=(dir:string):string[]=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);
 const sourceEntry=fs.readFileSync("core/ENTRY.md","utf8");
@@ -13,7 +14,7 @@ const slug=(heading:string)=>heading.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu
 function checkEntryProtocolCommands(entry: string, rendered: string, name: string) {
  assert(Buffer.byteLength(rendered.trimEnd()) < 2400, name + ": the formal entry must stay below 2,400 B");
  const methodReuse = rendered.indexOf("已读方法正文直接复用");
- const methodLoader = rendered.indexOf("aidlc-methods.ts");
+ const methodLoader = Math.max(rendered.indexOf("aidlc-methods.ts"), rendered.indexOf("aidlc.mjs\" methods load"));
  assert(methodReuse >= 0 && methodReuse < methodLoader, "body reuse must precede the installed method loader");
  assert(rendered.includes("仅缺正文时加载"), "catalog metadata alone must keep the method loader available");
  assert.match(rendered, /共用规则已内嵌[^\n]*无需再读 \x60host-execution\.md\x60/);
@@ -39,7 +40,7 @@ function checkEntryProtocolCommands(entry: string, rendered: string, name: strin
  const fallback = rendered.indexOf("缺锚点才查[");
  assert(directAnchor >= 0 && directAnchor < fallback, "known anchors must go straight to their protocol before the fallback index");
 
- const invocation = [...rendered.matchAll(/\x60node "<入口目录>\/([^"]+)" protocol\x60/g)];
+ const invocation = [...rendered.matchAll(/\x60node "(?:<入口目录>\/|\$\{CLAUDE_PLUGIN_ROOT\}\/)([^"]+)" protocol\x60/g)];
  assert.equal(invocation.length, 1, "the entry must declare one shared protocol command");
  const [, tool] = invocation[0];
  const routes = [...rendered.matchAll(/\]\([^)]*\/task-routing\.md#([^)]*)\)/g)].map(([, section]) => section);
@@ -236,16 +237,18 @@ for(const name of fs.readdirSync("harness")){
  const output=path.join(root,"dist",name),base=path.join(output,manifest.harnessDir),entry=path.join(output,manifest.skillEntryPath);
  if (name === "codex") checkPortableLoading(base);
  const prefix=path.relative(path.dirname(entry),base).replaceAll("\\","/");
- const parts=sourceEntry.replaceAll("{{root}}",prefix?prefix+"/":"").split("{{execution}}");assert.equal(parts.length,2);
+ const parts=applyEntryOptions(sourceEntry,prefix?prefix+"/":"",manifest.entry).split("{{execution}}");assert.equal(parts.length,2);
  const rendered=fs.readFileSync(entry,"utf8");assert(rendered.startsWith(parts[0])&&rendered.endsWith(parts[1]));
  const embedded=rendered.slice(parts[0].length,-parts[1].length);
  assert.equal(resolveLinks(embedded,path.dirname(entry)),resolveLinks(sourceRules,path.join(base,"knowledge/protocols")),`${name}: entry must inline the standalone rules with equivalent links`);
  assert(!rendered.includes("{{"),`${name}: unresolved entry template`);
  checkEntryProtocolCommands(entry, rendered, name);
- for(const mapping of manifest.coreDirs)for(const file of walk(path.join(root,"core",mapping.src))){const target=path.join(base,mapping.dst,path.relative(path.join(root,"core",mapping.src),file));assert.deepEqual(fs.readFileSync(target),fs.readFileSync(file),target);files++;}
+ const adapt=(file:string,bytes:Buffer)=>manifest.skillStyle==="claude"&&/[\\/]skills[\\/][^\\/]+[\\/]SKILL\.md$/.test(file)?Buffer.from(adaptClaudeSkill(bytes.toString("utf8"))):bytes;
+ for(const mapping of manifest.coreDirs)for(const file of walk(path.join(root,"core",mapping.src))){const target=path.join(base,mapping.dst,path.relative(path.join(root,"core",mapping.src),file));if(target===entry)continue;assert.deepEqual(fs.readFileSync(target),adapt(target,fs.readFileSync(file)),target);files++;}
  const distributed=walk(output);assert(distributed.length<75,`${name}: distribution unexpectedly expanded`);
  for(const file of distributed){
-  assert(!/(?:aidlc-orchestrate|aidlc-autonomy|aidlc-light-state|stage-graph|host-worker|host-kernel|[\\/]stages[\\/]|[\\/]sensors[\\/]|[\\/]hooks[\\/]|legacy-skills)/.test(file),file);
+  const ownedHook=manifest.harnessFiles.some((f:{src:string;dst:string})=>path.join(base,f.dst)===file);
+  assert(ownedHook||!/(?:aidlc-orchestrate|aidlc-autonomy|aidlc-light-state|stage-graph|host-worker|host-kernel|[\\/]stages[\\/]|[\\/]sensors[\\/]|[\\/]hooks[\\/]|legacy-skills)/.test(file),file);
   assert.notEqual(path.basename(file), "aidlc-patch-boundary.mjs", "native reconciliation test hook must stay in tests");
   if(!file.endsWith(".md"))continue;
   const text=fs.readFileSync(file,"utf8");assert(!/仅.*旧受管.*读取|help legacy|orchestrate next|批准后继续下一阶段/.test(text),file);

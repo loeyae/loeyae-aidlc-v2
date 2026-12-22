@@ -1,0 +1,10 @@
+[
+  {
+    "stage_instance": "workspace-detection",
+    "stage": "workspace-detection",
+    "module_id": "project",
+    "approval": "notify",
+    "recorded_at": "2026-11-07T03:24:44.481Z",
+    "sampled": false
+  }
+]
