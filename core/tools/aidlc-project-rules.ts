@@ -1,7 +1,8 @@
 /** Read-only project rule selection. No state, approval, completion or source writes. */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { parseDocument, stringify } from "yaml";
 
 type Repository = { root: string; remote?: string };
@@ -42,9 +43,37 @@ export function rulePattern(pattern: string): RegExp {
   return new RegExp(`^${expression}$`);
 }
 function git(root: string, args: string[]): string {
-  const result = spawnSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true, timeout: 10000 });
-  if (result.status !== 0) throw Error(`${root}: cannot verify Git identity (${args[0]})`);
-  return result.stdout.trim();
+  const gitArgs = ["-C", root, ...args];
+  const maxBuffer = 1024 * 1024;
+  const options = { windowsHide: true, timeout: 10000 };
+  const failure = `${root}: cannot verify Git identity (${args[0]})`;
+  const verifyExit = (result: SpawnSyncReturns<unknown>) => {
+    if (result.error) throw Error(`${failure}: ${result.error.message}`);
+    if (result.status !== 0) throw Error(failure);
+  };
+  const result = spawnSync("git", gitArgs, { ...options, encoding: "utf8", maxBuffer });
+  const spawnError = result.error as NodeJS.ErrnoException | undefined;
+  if (process.platform !== "win32" || spawnError?.code !== "EPERM") {
+    verifyExit(result);
+    return result.stdout.trim();
+  }
+
+  // A Windows sandbox can deny Node's stdio pipes while allowing this Git command.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "aidlc-rules-git-"));
+  const output = path.join(directory, "stdout");
+  try {
+    const fd = fs.openSync(output, "wx", 0o600);
+    try {
+      verifyExit(spawnSync("git", gitArgs, { ...options, stdio: ["ignore", fd, "ignore"] }));
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (fs.statSync(output).size > maxBuffer) throw Error(`${failure}: Git output exceeded ${maxBuffer} bytes`);
+    return fs.readFileSync(output, "utf8").trim();
+  } finally {
+    fs.rmSync(output, { force: true });
+    fs.rmdirSync(directory);
+  }
 }
 function identity(remote: string): string {
   const url = /^[^/:]+@[^:]+:/.test(remote) ? `ssh://${remote.replace(":", "/")}` : remote;
