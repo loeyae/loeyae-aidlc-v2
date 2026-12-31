@@ -14,6 +14,7 @@
 - [aidlc-figma-design](../skills/aidlc-figma-design/SKILL.md)：使用宿主已有 Figma 工具读取、创建或调整指定设计，保留设计来源与视觉验证。
 - [aidlc-handoff](../skills/aidlc-handoff/SKILL.md)：Summarize scope, actual implementation, verification and remaining work without execution gates.
 - [aidlc-prd-synthesis](../skills/aidlc-prd-synthesis/SKILL.md)：把已有业务范围、需求和关键决定整合为面向业务方的 PRD，显式保留未知项。
+- [aidlc-refactoring](../skills/aidlc-refactoring/SKILL.md)：在保持外部行为不变的前提下调整结构：先固定行为基线，再分步迁移并证明等价。
 - [aidlc-release-forecast](../skills/aidlc-release-forecast/SKILL.md)：基于需求清单、关键澄清和显式团队假设生成相对时间范围与 Phase 排期预测；不负责 AI-DLC 阶段路由和完成判定。
 - [aidlc-requirement-estimation](../skills/aidlc-requirement-estimation/SKILL.md)：基于需求清单、项目模式和轻量功能点分析生成可解释的工作量区间；不负责 AI-DLC 阶段路由和完成判定。
 - [aidlc-reverse-engineering](../skills/aidlc-reverse-engineering/SKILL.md)：按本次问题分析存量代码、技术栈和行为，给出可追溯的架构发现。
@@ -23,3 +24,4 @@
 - [aidlc-ui-mock-design](../skills/aidlc-ui-mock-design/SKILL.md)：按确认的页面行为制作或修改 HTML Mock，复用现有设计与视觉资源。
 - [aidlc-unit-generation](../skills/aidlc-unit-generation/SKILL.md)：按交付范围划分可实施任务，明确依赖和并行写入边界。
 - [aidlc-user-story-generation](../skills/aidlc-user-story-generation/SKILL.md)：把已有需求转化为用户场景和可验证验收标准，复用已有故事。
+- [aidlc-verification-harness](../skills/aidlc-verification-harness/SKILL.md)：为项目建立启动、驱动、取证和清理的真实运行验证入口，实跑通过后登记为项目工具。

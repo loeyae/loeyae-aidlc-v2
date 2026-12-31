@@ -47,7 +47,7 @@ function checkEntryProtocolCommands(entry: string, rendered: string, name: strin
  const targets = [
   ["澄清与规则", ["design-clarification.md#定向澄清", "project-rules.md#规则声明和匹配", "project-rules.md#项目工具与-mcp"]],
   ["续作", ["project-continuity.md#核实实际代码基线", "project-continuity.md#继续未完成工作",
-   "project-continuity.md#外部操作结果恢复"]],
+   "project-continuity.md#外部操作结果恢复", "project-continuity.md#决策日志"]],
   ["复验与收口", ["verification.md#先短回归再集中核验", "verification.md#沿既有验收引用查全影响",
    "completion.md#收口与待验", "project-continuity.md#收敛重复资料"]],
  ] as const;
@@ -94,7 +94,7 @@ function checkPortableLoading(base: string) {
  };
 
  const catalog = get("aidlc-methods.ts", []);
- assert.equal(catalog.length, 23);
+ assert.equal(catalog.length, 25);
  const acceptance = catalog.find((method: { id: string }) => method.id === "aidlc-acceptance-validation");
  assert.equal(acceptance.path, "skills/aidlc-acceptance-validation/SKILL.md");
  assert.deepEqual(Object.keys(acceptance).sort(), ["description", "id", "path"]);
