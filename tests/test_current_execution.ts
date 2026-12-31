@@ -38,7 +38,7 @@ assert.equal(evaluateCompletion({...complete(),unresolved:["known defect"],closu
 assert.equal(evaluateCompletion(complete()).permissions_granted,false);
 assert.throws(()=>evaluateCompletion({...complete(),approved:true}),/Unknown/);
 assert.throws(()=>evaluateCompletion({...complete(),verification:[met("dup"),met("dup")]}),/duplicate/);
-const catalog=methodCatalog();assert.equal(catalog.length,25);assert(catalog.every(m=>!Object.hasOwn(m,"content")));
+const catalog=methodCatalog();assert.equal(catalog.length,26);assert(catalog.every(m=>!Object.hasOwn(m,"content")));
 const index = fs.readFileSync("core/knowledge/methods.md", "utf8");
 const links = index.split(/\r?\n/).filter(line => line.startsWith("- [aidlc-"));
 assert.deepEqual(links, catalog.map(({id, path, description}) => "- [" + id + "](../" + path + ")：" + description));

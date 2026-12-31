@@ -20,6 +20,7 @@
 - [aidlc-reverse-engineering](../skills/aidlc-reverse-engineering/SKILL.md)：按本次问题分析存量代码、技术栈和行为，给出可追溯的架构发现。
 - [aidlc-systematic-debugging](../skills/aidlc-systematic-debugging/SKILL.md)：基于实际错误和可检验假设定位问题，进行最小修复并验证。
 - [aidlc-test-case-derivation](../skills/aidlc-test-case-derivation/SKILL.md)：从已确认行为与技术风险补充可执行测试，复用项目现有测试结构。
+- [aidlc-test-driven-development](../skills/aidlc-test-driven-development/SKILL.md)：新增或修改代码行为时先写会失败的测试，再写最少实现；测试不实用时改用最接近的可执行检查。
 - [aidlc-ui-implementation-bridge](../skills/aidlc-ui-implementation-bridge/SKILL.md)：将已有 UI 设计映射到实际平台组件与布局，支持必要的跨端实现。
 - [aidlc-ui-mock-design](../skills/aidlc-ui-mock-design/SKILL.md)：按确认的页面行为制作或修改 HTML Mock，复用现有设计与视觉资源。
 - [aidlc-unit-generation](../skills/aidlc-unit-generation/SKILL.md)：按交付范围划分可实施任务，明确依赖和并行写入边界。

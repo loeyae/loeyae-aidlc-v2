@@ -100,6 +100,11 @@
     "path": "skills/aidlc-test-case-derivation/SKILL.md"
   },
   {
+    "id": "aidlc-test-driven-development",
+    "description": "新增或修改代码行为时先写会失败的测试，再写最少实现；测试不实用时改用最接近的可执行检查。",
+    "path": "skills/aidlc-test-driven-development/SKILL.md"
+  },
+  {
     "id": "aidlc-ui-implementation-bridge",
     "description": "将已有 UI 设计映射到实际平台组件与布局，支持必要的跨端实现。",
     "path": "skills/aidlc-ui-implementation-bridge/SKILL.md"
