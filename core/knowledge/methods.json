@@ -70,6 +70,11 @@
     "path": "skills/aidlc-prd-synthesis/SKILL.md"
   },
   {
+    "id": "aidlc-refactoring",
+    "description": "在保持外部行为不变的前提下调整结构：先固定行为基线，再分步迁移并证明等价。",
+    "path": "skills/aidlc-refactoring/SKILL.md"
+  },
+  {
     "id": "aidlc-release-forecast",
     "description": "基于需求清单、关键澄清和显式团队假设生成相对时间范围与 Phase 排期预测；不负责 AI-DLC 阶段路由和完成判定。",
     "path": "skills/aidlc-release-forecast/SKILL.md"
@@ -113,5 +118,10 @@
     "id": "aidlc-user-story-generation",
     "description": "把已有需求转化为用户场景和可验证验收标准，复用已有故事。",
     "path": "skills/aidlc-user-story-generation/SKILL.md"
+  },
+  {
+    "id": "aidlc-verification-harness",
+    "description": "为项目建立启动、驱动、取证和清理的真实运行验证入口，实跑通过后登记为项目工具。",
+    "path": "skills/aidlc-verification-harness/SKILL.md"
   }
 ]
