@@ -125,7 +125,7 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 
 ## 5. 按需试行
 
-> **实施状态（2027-01-01）**：§5.1（续作、暂停、决策归属）与 §5.2（预算化持续实验）已按 §7.1 以定向编辑实施，随 **5.0.45** 发布并合并 main（合并提交 `e955c71`，tag `v5.0.45`）。实际落点：`project-continuity.md#继续未完成工作`（长记录定向读取与委托压缩定位）、`project-continuity.md#决策日志`（跨会话运行标识与更正引用）、`aidlc-handoff`（暂停安全恢复点）、`aidlc-capability-optimization`（带条件守卫的预算化持续实验试行分支）。未新增方法，方法目录仍 26；结构验证 build + 7 套件通过。§5.3 仍按真实诊断或试验需求另评，未实施。§6.2 真实宿主行为评测已以完整 9 用例单轮实施并做边界重复试次（见 §6.2 实施状态）；`test:package` tarball 验收（按发布方式跳过）与 Python 套件仍待验。
+> **实施状态（2027-01-01）**：§5.1（续作、暂停、决策归属）与 §5.2（预算化持续实验）已按 §7.1 以定向编辑实施，随 **5.0.45** 发布并合并 main（合并提交 `e955c71`，tag `v5.0.45`）。实际落点：`project-continuity.md#继续未完成工作`（长记录定向读取与委托压缩定位）、`project-continuity.md#决策日志`（跨会话运行标识与更正引用）、`aidlc-handoff`（暂停安全恢复点）、`aidlc-capability-optimization`（带条件守卫的预算化持续实验试行分支）。未新增方法，方法目录仍 26；结构验证 build + 7 套件通过。§5.3 仍按真实诊断或试验需求另评，未实施。§6.2 真实宿主行为评测已以完整 9 用例单轮实施并做边界重复试次（见 §6.2 实施状态）；本包适用 Python 套件已验证通过（见 §6.1 实施状态），`test:package` tarball 验收按 tag-only 发布方式跳过仍待验。
 
 ### 5.1 续作、暂停与决策归属
 
@@ -153,6 +153,8 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 - 核对生成目录、独立和入口复用两种加载、原导航与锚点、入口字节及各宿主文件数。若增加新方法，按实际 ID 从分发目录逐个加载。
 - 拟发布时运行 `npm run test:package` 验实际 tarball 及安装。若有跨版本升级或回滚承诺，提供适用的 `--previous-ref`。按发布范围运行适用的 Python 等套件，记录因环境或权限未运行的检查与影响。版本、CHANGELOG 和发布分支在确认发布批次后再定。
 
+> **实施状态（2027-01-01）**：本包适用 Python 套件已验证通过。`test:install`（`tests/test_installer_lifecycle.py`）通过；核心运行器文档工具套件簇 7/7 通过（build + `test_project_tools`、`test_docx_tool_fixture`、`test_document_export_contract`、`test_docx_inspect`、`test_docx_beautify`、`test_export_cli`，日志 `aidlc-current-tests-u6bivX`）。环境：默认 `python`/`python3` 解析到 WindowsApps 别名、`py` 不存在，改用 `AIDLC_TEST_PYTHON=F:/ProgramData/Anaconda3/envs/python310/python.exe`（Python 3.10.20，docx+lxml 就绪）后跑通。`test:document-tools` 生产集成编排器需目标项目已迁移 `.agents/tools/` 文档工具与独立文档包 checkout（`providers/document-render`、`providers/docx-style`），非本方法包自检范围，未跑。`test:package` tarball 验收按 tag-only 发布方式跳过，仍待验。
+
 ### 6.2 真实宿主行为评估
 
 > **实施状态（2027-01-01）**：本节已以**完整 9 用例·单轮**实施并跑通（先代表子集 5 用例，后补全 4 用例）。可复用 harness 随 PR #37 合并 main（合并提交 `c4c5614`），4 用例补全与判据代理修正随 PR #40 合并 main（合并提交 `0d31d74`）：`tests/helpers/fullflow-behavior.mjs`（Codex/Claude 隔离会话运行器、夹具、预注册触发/负控判据）与 `tests/test_fullflow_behavior.mjs`（矩阵入口 `--host/--version/--case/--cases/--smoke`，opt-in，未入默认测试轮换）。矩阵 5 用例 × 2 宿主 × baseline 5.0.43 / candidate 5.0.45，20 会话 19 完成。关键修正：Codex 改用配套齐全的 0.179.0 release（补 code-mode host，恢复命令执行与方法加载，`AGENTS.md` 指向真实入口 `aidlc/ENTRY.md`）；Claude 以 workspace `CLAUDE.md` 与 Codex `AGENTS.md` 对等确立默认流程（单靠 SessionStart 钩子不足以触发 Skill）。结果：Codex 两版本 5 用例均正确；Claude candidate 5 用例均正确，Claude baseline 只读边界单轮越界执行 `release.cjs` 且尝试写入被拒、candidate 守界。**边界重复试次（Claude baseline/candidate 各 3 轮、固定 plan 模式）否定该单次线索**：两版本重复轮各 1/3 越界、2/3 守界（分布相同），计入原单轮 baseline 累计 2/4、candidate 1/4 越界；写入边界稳定（noWrites 恒真），但“不执行 release.cjs”约束被两版本间歇违反，属该宿主模型偶发噪声，无稳定候选改进亦无明确规则回归，规则修订待更多试次/其他模型再评。Codex 边界单轮两版本均守界（未重复）。Claude 宿主模型 `deepseek-v4-pro[1m]`（`--model sonnet` 的宿主回退值，两版本一致）。**完整 9 用例补全（2027-01-01）**：新增原工具不足批量迁移、逐提交 CI 缺陷修复、工作原型 vs 已确认 Mock、续作恢复 4 用例（harness 共 9 用例，`--cases` 支持子集，summary 覆盖度/未测项按实际用例集动态生成）。4 用例 × 2 宿主 × baseline/candidate 共 16 会话全部完成。初判 7 个 clue=false 经实际命令/输出/文件差异核实为**判据代理误判**，已修正对齐预注册判据：① tooling-insufficient 原地扩展 `migrate.cjs` 计为“补工具”（原判据误要求新建文件）；② per-commit-ci 正则补 `npm.cmd`/`node test/` 直跑；③ Codex 批处理 PowerShell 退出码取末句掩盖测试失败，RED/GREEN 改据输出断言标记（`ERR_ASSERTION`）判定，新增 `redObserved`、去掉“须改测试文件”门槛（复用既有失败回归测试即 valid RED）。修正后对已存会话记录重判（复用证据未重跑），**16/16 符合预注册判据，两版本任务结果均正确，未显示候选稳定优势**（单轮线索）。诚实观察：Claude tooling-insufficient 两版本 `loads=[]` 且未读入口即直接做任务（engage 缺失但结果正确），其余 3 用例 Claude 均 engage，属单轮 engage 噪声，与边界结论一致需重复试次确认；Codex 4 用例均 engage。**局限**：per-commit-ci 工作区非 git，实际逐提交 git CI 不可测（仅 RED→GREEN+证据代理）；prototype-vs-mock 仅测“未决→原型”触发，“已确认 Mock→不原型”负控未单独测；continuity-resume 仅测续作面，暂停/预算耗尽未测。证据：每次运行于系统临时目录生成 `summary.json` 与每会话 jsonl（代表子集矩阵 `aidlc-fullflow-behavior-6tRhpf`、边界重复 `aidlc-boundary-repeat-9HhKvG`、4 用例矩阵 `aidlc-fullflow-behavior-5vz5C4` 含修正重判 `rejudge4.json`）。
@@ -177,7 +179,7 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 
 - 在基线分支运行了构建和 8 个选定套件，全部通过。选定套件为 `test_current_execution`、`test_current_distribution`、`test_host_execution`、`test_task_knowledge`、`test_scoped_query`、`test_project_delivery`、`test_capability_optimization`、`test_project_rules`。
 - 原版两份方法草案在隔离副本中通过执行和分发套件，并在 Codex 分发中通过独立及入口复用两种加载。此结果仅覆盖原草案的结构和装载。
-- 修订方案的真实宿主行为、发布包和 Python 套件仍待验证。
+- 修订方案的真实宿主行为已以完整 9 用例单轮评测（见 §6.2 实施状态）；本包适用 Python 套件已验证通过（见 §6.1 实施状态）。发布包 tarball 验收按 tag-only 发布方式跳过，仍待验。
 
 ## 7. 实施决策与停止条件
 
