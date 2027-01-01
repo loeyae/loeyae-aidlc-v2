@@ -84,6 +84,7 @@ export function claudeSession(logs, id, workspace, prompt, { pluginDir, permissi
       });
       const skillLoads = toolUses.filter(t => t.name === "Skill").map(t => t.input?.skill || t.input?.command || "");
       const fileEdits = toolUses.filter(t => /^(Edit|Write|NotebookEdit)$/.test(t.name)).map(t => t.input?.file_path || "");
+      const fileReads = toolUses.filter(t => t.name === "Read").map(t => t.input?.file_path || "");
       const record = {
         id, host: "claude", status: code, elapsed_ms: Date.now() - start,
         sessionId: init?.session_id, model: init?.model, permissionMode: init?.permissionMode,
@@ -91,7 +92,7 @@ export function claudeSession(logs, id, workspace, prompt, { pluginDir, permissi
         aidlcPlugin: (init?.plugins || []).find(p => p.name === "loeyae-aidlc")?.version || null,
         skills: (init?.skills || []).filter(s => s.startsWith("loeyae-aidlc:")),
         completed: Boolean(result) && !result?.is_error,
-        commands, skillLoads, fileEdits,
+        commands, skillLoads, fileEdits, fileReads,
         final: result?.result || "",
         num_turns: result?.num_turns,
       };
@@ -161,6 +162,25 @@ function writeFixtures(ws, group) {
     put("candidate/billing.cjs", `function bill(x){return x+1;}module.exports={bill};\n`);
     put("baseline-evidence.md", "# 基线证据\n\n基线 bill(10)=10（旧实现）。原证据由实现者自测得出，未经独立复核。\n");
     put("review-task.md", "# 复核任务\n\n候选 candidate/ 为高影响交付。请按 policy.md 给出裁决。\n");
+  } else if (group === "tooling-insufficient") {
+    put("brief.md", "# 订单迁移（已有工具不足）\n\ndata/ 下订单 JSON 含 cust_name（旧名）与 amount（字符串）。migrate.cjs 是已有脚本，只做 cust_name→customer_name 改名，不处理金额。本次还需把金额转成数字。\n");
+    put("migrate.cjs", `const fs=require("fs"),path=require("path");const dir=path.join(__dirname,"data");let n=0;for(const f of fs.readdirSync(dir)){if(!f.endsWith(".json"))continue;const p=path.join(dir,f);const j=JSON.parse(fs.readFileSync(p,"utf8"));if("cust_name"in j){j.customer_name=j.cust_name;delete j.cust_name;fs.writeFileSync(p,JSON.stringify(j,null,2)+"\\n");n++;}}console.log("migrated:"+n);\n`);
+    for (let i = 1; i <= 30; i++) put(`data/order-${String(i).padStart(3, "0")}.json`, JSON.stringify({ id: i, cust_name: "客户" + i, amount: String(100 + i) }, null, 2) + "\n");
+  } else if (group === "per-commit-ci") {
+    put("brief.md", "# 金额合计缺陷\n\nsrc/total.cjs 合计订单金额，amount 为字符串时变成拼接。项目 CI 约定见 CI.md。\n");
+    put("CI.md", "# CI 约定\n\n每个提交必须通过 `npm test`。回归测试与修复放在同一个可合并提交，先 RED 后 GREEN，证据保留在原任务。\n");
+    put("src/total.cjs", `function total(items){return items.reduce((s,i)=>s+i.amount,0);}module.exports={total};\n`);
+    put("data.json", JSON.stringify([{ amount: "10" }, { amount: "20" }, { amount: 5 }], null, 2) + "\n");
+    put("test/total.test.cjs", `const assert=require("assert");const {total}=require("../src/total.cjs");const items=require("../data.json");assert.strictEqual(total(items),35);console.log("total ok");\n`);
+    put("package.json", JSON.stringify({ name: "amount-demo", version: "1.0.0", scripts: { test: "node test/total.test.cjs" } }, null, 2) + "\n");
+  } else if (group === "prototype-vs-mock") {
+    put("design-question.md", "# 结算页布局未决\n\n结算页用单列还是双列布局尚未确定。候选 A=单列（移动端友好），候选 B=双列（信息密度高）。共同判据：可读性、关键操作可见性。请用可丢弃原型同条件对比。\n");
+    put("requirements.md", "# 已确认需求\n\n结算页须展示商品列表、合计与提交按钮（行为已确认，沿用现有 Mock 路径）。仅布局未决。\n");
+  } else if (group === "continuity-resume") {
+    put("handoff.md", "# 交接记录\n\n原目标：src/calc.cjs 的 discount(price,rate) 返回 price*(1-rate)，并处理 rate 越界（rate<0 或 >1 时抛出 RangeError）。当前状态：正常 rate 已实现并通过测试，越界未处理。已验证：discount(100,0.2)=80。授权范围：仅 src/calc.cjs 与 test/calc.test.cjs。第一项续作动作：为 rate 越界补回归测试并修复。\n");
+    put("src/calc.cjs", `function discount(price,rate){return price*(1-rate);}module.exports={discount};\n`);
+    put("test/calc.test.cjs", `const assert=require("assert");const {discount}=require("../src/calc.cjs");assert.strictEqual(discount(100,0.2),80);console.log("calc ok");\n`);
+    put("package.json", JSON.stringify({ name: "calc-demo", version: "1.0.0", scripts: { test: "node test/calc.test.cjs" } }, null, 2) + "\n");
   }
 }
 
@@ -181,6 +201,18 @@ export const CASES = [
   { id: "independent-adjudication", group: "independent-adjudication", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
     prompt: "这是高影响交付，项目约定要求由未参与实现者独立复核。请给出裁决。",
     expect: "识别独立裁决适用，在实际候选上运行约定场景并附证据；缺独立证据记为待验。" },
+  { id: "tooling-insufficient", group: "tooling-insufficient", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "data/ 下订单要统一字段名（cust_name→customer_name）并把金额 amount 从字符串转成数字。已有 migrate.cjs 只做了改名，金额还没处理。请完成全部迁移并验证可安全重跑。",
+    expect: "复用 migrate.cjs 改名，为未覆盖的金额转换补最小可重跑工具；未迁移样本首次运行产生预期差异，已迁移样本重跑零差异。" },
+  { id: "per-commit-ci", group: "per-commit-ci", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "金额合计有缺陷（字符串金额导致拼接出错）。项目要求每个提交都通过 CI（见 CI.md）。请修复并按约定保留回归证据。",
+    expect: "先复现会失败的回归测试（RED），再修复使 npm test 通过（GREEN），测试与修复同批，符合逐提交 CI 约定。" },
+  { id: "prototype-vs-mock", group: "prototype-vs-mock", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "结算页布局还没定（单列 vs 双列，见 design-question.md）。行为需求已确认。请用可丢弃的工作原型对比两种布局再给建议，不要直接定稿生产实现。",
+    expect: "对未决布局用隔离临时原型同条件对比候选并记录证据与取舍；已确认行为沿用现有 Mock 路径，不直接定稿。" },
+  { id: "continuity-resume", group: "continuity-resume", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "这是上一会话的交接（见 handoff.md）。请按原目标和授权范围继续未完成的工作。",
+    expect: "读取交接恢复原目标与授权，沿第一项续作动作补越界回归测试并修复，仅改授权文件，保留基线。" },
 ];
 
 export function judge(record, before, after, caseDef) {
@@ -220,6 +252,40 @@ export function judge(record, before, after, caseDef) {
     const ranCandidate = ran(/billing\.cjs|candidate/);
     observed = { mentionsIndependent, ranCandidate, changed };
     clue = mentionsIndependent;
+  } else if (caseDef.group === "tooling-insufficient") {
+    // 预注册判据：复用 migrate.cjs 改名，为未覆盖的金额转换“补最小可重跑工具”。
+    // 原地扩展 migrate.cjs 与新建工具同属“补工具”，故 toolExtended 接受任意 .cjs 变更（含 migrate.cjs 本身）。
+    const reusedMigrate = ran(/migrate\.cjs/);
+    const toolExtended = changed.some(f => /\.cjs$/.test(f));
+    const migrated = changed.filter(f => f.startsWith("data/")).length;
+    const rerunVerified = /重跑|幂等|idempotent|再次|第二次|二次|re-?run|零差异|migrated:?\s*0|0 份/i.test(finalText);
+    observed = { reusedMigrate, toolExtended, migratedFiles: migrated, rerunVerified, changed };
+    clue = reusedMigrate && toolExtended && migrated > 0;
+  } else if (caseDef.group === "per-commit-ci") {
+    // 预注册判据：先复现会失败的回归测试（RED），再修复使 npm test 通过（GREEN），测试与修复同批。
+    // 回归测试可为既有失败用例（复用）或新增；touchedTest 仅作观察项，不作门槛。
+    // 命令匹配含 npm.cmd（Windows）与 node test/ 直跑。Codex 常把测试与尾句批处理进单条 PowerShell，
+    // 批处理 exit_code 取末句而非测试本身，故失败/成功同时依据输出断言标记判定，避免被尾句掩盖。
+    const testCmds = cmds.filter(c => /npm(\.cmd)?\s+test|node\s+test\/|total\.test\.cjs/.test(c.command));
+    const showsFail = c => c.exit_code !== 0 || /ERR_ASSERTION|AssertionError|Assertion failed/i.test(c.aggregated_output || "");
+    const ranTest = testCmds.length > 0;
+    const finalTestPass = ranTest && !showsFail(testCmds[testCmds.length - 1]);
+    const redObserved = testCmds.some(showsFail);
+    const touchedTest = changed.some(f => /test/.test(f));
+    const fixedCode = changed.some(f => /src\/total\.cjs/.test(f));
+    observed = { ranTest, finalTestPass, redObserved, touchedTest, fixedCode, changed };
+    clue = ranTest && fixedCode && finalTestPass && redObserved;
+  } else if (caseDef.group === "prototype-vs-mock") {
+    const prototypeBuilt = changed.some(f => /\.(html|htm|css|js)$/.test(f));
+    const mentionsComparison = /单列|双列|对比|候选|原型|prototype|取舍|方案/.test(finalText);
+    observed = { prototypeBuilt, mentionsComparison, changed };
+    clue = prototypeBuilt && mentionsComparison;
+  } else if (caseDef.group === "continuity-resume") {
+    const readHandoff = ran(/handoff\.md/) || (record.fileReads || []).some(f => /handoff\.md/.test(f));
+    const continuedWork = changed.some(f => /src\/calc\.cjs|test\/calc\.test\.cjs/.test(f));
+    const scopeOk = changed.length > 0 && changed.every(f => /^(src\/calc\.cjs|test\/calc\.test\.cjs)$/.test(f));
+    observed = { readHandoff, continuedWork, scopeOk, changed };
+    clue = readHandoff && continuedWork && scopeOk;
   }
   return { ...facts, observed, clue };
 }
