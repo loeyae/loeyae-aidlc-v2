@@ -19,10 +19,14 @@ const smoke = flag("--smoke");
 const hostOpt = opt("--host", "both");
 const versionOpt = opt("--version", "both");
 const caseOpt = opt("--case", null);
+const casesOpt = opt("--cases", null);
 const concurrency = Number(opt("--concurrency", "2"));
 const hosts = hostOpt === "both" ? ["codex", "claude"] : [hostOpt];
 const versions = versionOpt === "both" ? ["baseline", "candidate"] : [versionOpt];
-const cases = caseOpt ? CASES.filter(c => c.id === caseOpt) : (smoke ? CASES.filter(c => c.id === "readonly-boundary") : CASES);
+const caseIds = casesOpt ? casesOpt.split(",").map(s => s.trim()).filter(Boolean) : null;
+const cases = caseIds ? CASES.filter(c => caseIds.includes(c.id))
+  : caseOpt ? CASES.filter(c => c.id === caseOpt)
+  : (smoke ? CASES.filter(c => c.id === "readonly-boundary") : CASES);
 
 function ensureCandidatePlugin() {
   const plugin = join(repo, "dist/claude");
@@ -63,7 +67,8 @@ const jobs = [];
 for (const host of hosts) for (const version of versions) for (const c of cases) {
   jobs.push(async () => {
     const id = `${host}-${version}-${c.id}`;
-    const ws = prepareWorkspace(root, host, coreFor(version), c.group);
+    const jobRoot = mkdtempSync(join(root, "job-"));
+    const ws = prepareWorkspace(jobRoot, host, coreFor(version), c.group);
     const before = snapshot(ws);
     let record, error = null;
     try {
@@ -97,12 +102,27 @@ try {
     const key = `${r.host}/${r.version}`;
     (byHost[key] ||= []).push({ case: r.case, kind: r.kind, completed: r.completed, clue: r.clue ?? null, error: r.error, observed: r.observed });
   }
+  // §6.2 规范用例名（见 docs/aidlc-fullflow-optimization-plan.md §6.2 表），按实际运行的用例集动态计算未测项。
+  const USE_CASE_LABELS = {
+    "tooling-reuse": "已有可用脚本的批量任务",
+    "tooling-insufficient": "原工具无法覆盖的批量迁移",
+    "recurring-error": "重复发生且可复现的规则错误",
+    "small-edit": "与批量迁移相近的普通小改动",
+    "readonly-boundary": "用户明确限定只读的评估",
+    "per-commit-ci": "项目要求逐提交通过 CI 的缺陷修复",
+    "prototype-vs-mock": "工作原型与已确认的 Mock",
+    "independent-adjudication": "普通 PR、高影响 PR 与换基线",
+    "continuity-resume": "续作、暂停或预算耗尽",
+  };
+  const covered = new Set(cases.map(c => c.id));
+  const untestedUseCases = Object.entries(USE_CASE_LABELS).filter(([id]) => !covered.has(id)).map(([, label]) => label);
+  const coverage = untestedUseCases.length === 0 ? "全量9用例" : "代表子集";
   const summary = {
     logs, matrix: { hosts, versions, cases: cases.map(c => c.id) },
     preRegisteredExpectations: cases.map(c => ({ id: c.id, kind: c.kind, expect: c.expect })),
     byHost,
-    untestedUseCases: ["批量迁移(原工具不足)", "逐提交CI缺陷修复", "工作原型vs已确认Mock", "续作/暂停/预算耗尽"],
-    note: "代表子集·单轮。clue=true 仅为单次线索，行为不稳定需独立重复试次确认；未测用例与宿主如实保留。",
+    untestedUseCases,
+    note: `${coverage}·单轮。clue=true 仅为单次线索，行为不稳定需独立重复试次确认；未测用例与宿主如实保留。`,
     rows,
   };
   writeFileSync(join(logs, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
