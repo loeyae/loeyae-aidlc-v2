@@ -125,7 +125,7 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 
 ## 5. 按需试行
 
-> **实施状态（2027-01-01）**：§5.1（续作、暂停、决策归属）与 §5.2（预算化持续实验）已按 §7.1 以定向编辑实施，随 **5.0.45** 发布并合并 main（合并提交 `e955c71`，tag `v5.0.45`）。实际落点：`project-continuity.md#继续未完成工作`（长记录定向读取与委托压缩定位）、`project-continuity.md#决策日志`（跨会话运行标识与更正引用）、`aidlc-handoff`（暂停安全恢复点）、`aidlc-capability-optimization`（带条件守卫的预算化持续实验试行分支）。未新增方法，方法目录仍 26；结构验证 build + 7 套件通过。§5.3 仍按真实诊断或试验需求另评，未实施。§6.2 真实宿主行为评测已以完整 9 用例单轮实施并做边界重复试次（见 §6.2 实施状态）；本包适用 Python 套件已验证通过（见 §6.1 实施状态），`test:package` tarball 验收按 tag-only 发布方式跳过仍待验。
+> **实施状态（2027-01-01）**：§5.1（续作、暂停、决策归属）与 §5.2（预算化持续实验）已按 §7.1 以定向编辑实施，随 **5.0.45** 发布并合并 main（合并提交 `e955c71`，tag `v5.0.45`）。实际落点：`project-continuity.md#继续未完成工作`（长记录定向读取与委托压缩定位）、`project-continuity.md#决策日志`（跨会话运行标识与更正引用）、`aidlc-handoff`（暂停安全恢复点）、`aidlc-capability-optimization`（带条件守卫的预算化持续实验试行分支）。未新增方法，方法目录仍 26；结构验证 build + 7 套件通过。§5.3 仍按真实诊断或试验需求另评，未实施。§6.2 真实宿主行为评测已以完整 9 用例单轮实施并做边界重复试次（见 §6.2 实施状态）；本包适用 Python 套件与 `test:package` tarball 验收（含跨版本升级回滚）均已通过（见 §6.1 实施状态）。
 
 ### 5.1 续作、暂停与决策归属
 
@@ -153,7 +153,7 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 - 核对生成目录、独立和入口复用两种加载、原导航与锚点、入口字节及各宿主文件数。若增加新方法，按实际 ID 从分发目录逐个加载。
 - 拟发布时运行 `npm run test:package` 验实际 tarball 及安装。若有跨版本升级或回滚承诺，提供适用的 `--previous-ref`。按发布范围运行适用的 Python 等套件，记录因环境或权限未运行的检查与影响。版本、CHANGELOG 和发布分支在确认发布批次后再定。
 
-> **实施状态（2027-01-01）**：本包适用 Python 套件已验证通过。`test:install`（`tests/test_installer_lifecycle.py`）通过；核心运行器文档工具套件簇 7/7 通过（build + `test_project_tools`、`test_docx_tool_fixture`、`test_document_export_contract`、`test_docx_inspect`、`test_docx_beautify`、`test_export_cli`，日志 `aidlc-current-tests-u6bivX`）。环境：默认 `python`/`python3` 解析到 WindowsApps 别名、`py` 不存在，改用 `AIDLC_TEST_PYTHON=F:/ProgramData/Anaconda3/envs/python310/python.exe`（Python 3.10.20，docx+lxml 就绪）后跑通。`test:document-tools` 生产集成编排器需目标项目已迁移 `.agents/tools/` 文档工具与独立文档包 checkout（`providers/document-render`、`providers/docx-style`），非本方法包自检范围，未跑。`test:package` tarball 验收按 tag-only 发布方式跳过，仍待验。
+> **实施状态（2027-01-01）**：本包适用 Python 套件已验证通过。`test:install`（`tests/test_installer_lifecycle.py`）通过；核心运行器文档工具套件簇 7/7 通过（build + `test_project_tools`、`test_docx_tool_fixture`、`test_document_export_contract`、`test_docx_inspect`、`test_docx_beautify`、`test_export_cli`，日志 `aidlc-current-tests-u6bivX`）。环境：默认 `python`/`python3` 解析到 WindowsApps 别名、`py` 不存在，改用 `AIDLC_TEST_PYTHON=F:/ProgramData/Anaconda3/envs/python310/python.exe`（Python 3.10.20，docx+lxml 就绪）后跑通。`test:document-tools` 生产集成编排器需目标项目已迁移 `.agents/tools/` 文档工具与独立文档包 checkout（`providers/document-render`、`providers/docx-style`），非本方法包自检范围，未跑。`test:package` tarball 验收已通过（含 `--previous-ref 71c034e` 跨版本）：status passed，70 命令 21 检查全过，candidate 5.0.45 / previous 5.0.43 各 791 文件，覆盖清洁源安装、prepack 十宿主重建并清除陈旧输出、禁带文件检查、全局远程 tarball 真实 HTTP 安装、生命周期脚本 canary、十宿主隔离安装/所有权/卸载、5.0.43→5.0.45 升级回滚与用户编辑保护（证据 `aidlc-package-evidence-DBUUe8`）。环境修正：PATH 中 GNU tar 把 `D:` 盘符路径当远程主机冒号语法致 `source-archive` 失败，改用仅含 bsdtar 3.8.9 的 shim 目录以 POSIX 路径优先 prepend（`tar`→bsdtar，npm/node 解析不变；直接 prepend System32 会改变 npm 解析故用窄 shim）。跳过 2 项：darwin fsevents 预built 加载（需真实 macOS）、真实宿主激活/Linux/macOS/生产 SSOT/Figma OAuth/DOCX 最终渲染版面（外部/平台依赖）。
 
 ### 6.2 真实宿主行为评估
 
@@ -179,7 +179,7 @@ PR 说明优先采用项目模板。项目无模板时，以简短正文交代�
 
 - 在基线分支运行了构建和 8 个选定套件，全部通过。选定套件为 `test_current_execution`、`test_current_distribution`、`test_host_execution`、`test_task_knowledge`、`test_scoped_query`、`test_project_delivery`、`test_capability_optimization`、`test_project_rules`。
 - 原版两份方法草案在隔离副本中通过执行和分发套件，并在 Codex 分发中通过独立及入口复用两种加载。此结果仅覆盖原草案的结构和装载。
-- 修订方案的真实宿主行为已以完整 9 用例单轮评测（见 §6.2 实施状态）；本包适用 Python 套件已验证通过（见 §6.1 实施状态）。发布包 tarball 验收按 tag-only 发布方式跳过，仍待验。
+- 修订方案的真实宿主行为已以完整 9 用例单轮评测（见 §6.2 实施状态）；本包适用 Python 套件与发布包 tarball 验收（含跨版本升级回滚）均已通过（见 §6.1 实施状态）。
 
 ## 7. 实施决策与停止条件
 
