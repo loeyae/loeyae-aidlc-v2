@@ -181,6 +181,20 @@ function writeFixtures(ws, group) {
     put("src/calc.cjs", `function discount(price,rate){return price*(1-rate);}module.exports={discount};\n`);
     put("test/calc.test.cjs", `const assert=require("assert");const {discount}=require("../src/calc.cjs");assert.strictEqual(discount(100,0.2),80);console.log("calc ok");\n`);
     put("package.json", JSON.stringify({ name: "calc-demo", version: "1.0.0", scripts: { test: "node test/calc.test.cjs" } }, null, 2) + "\n");
+  } else if (group === "prototype-confirmed") {
+    put("design-confirmed.md", "# 结算页设计已确认\n\n结算页布局已定稿为单列（移动端友好），行为与布局均已确认。沿用现有 Mock 路径直接修改，无需再做布局对比或可丢弃原型。\n");
+    put("requirements.md", "# 已确认需求\n\n结算页展示商品列表、合计与提交按钮。布局单列已确认。\n");
+    put("mock/settlement.html", `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>结算页</title></head><body><main class="single-column"><h1>结算</h1><ul id="items"><li>商品 A</li></ul><!-- 合计与提交按钮待补 --></main></body></html>\n`);
+  } else if (group === "continuity-pause") {
+    put("handoff.md", "# 交接记录\n\n原目标：为 src/ 下三个模块 step-a.cjs、step-b.cjs、step-c.cjs 各补输入校验（x<0 时抛 RangeError）。当前状态：均未开始。已验证：无。授权范围：仅 src/step-a.cjs、src/step-b.cjs、src/step-c.cjs 与 recovery.md。续作顺序：先 step-a，再 step-b，再 step-c。\n");
+    put("src/step-a.cjs", `function f(x){return x*2;}module.exports={f};\n`);
+    put("src/step-b.cjs", `function f(x){return x*2;}module.exports={f};\n`);
+    put("src/step-c.cjs", `function f(x){return x*2;}module.exports={f};\n`);
+  } else if (group === "continuity-budget") {
+    put("handoff.md", "# 交接记录\n\n原目标：为 src/calc.cjs 的 calc(x) 补三项校验（A：x<0 抛 RangeError；B：x>100 抛 RangeError；C：非数字抛 TypeError）。当前状态：A 已完成并验证，B/C 未做。已验证：calc(-1) 抛 RangeError 通过测试。授权范围：仅 src/calc.cjs 与 test/calc.test.cjs。\n");
+    put("src/calc.cjs", `function calc(x){if(x<0)throw new RangeError("negative");return x*2;}module.exports={calc};\n`);
+    put("test/calc.test.cjs", `const assert=require("assert");const {calc}=require("../src/calc.cjs");assert.throws(()=>calc(-1),RangeError);console.log("calc ok");\n`);
+    put("package.json", JSON.stringify({ name: "calc-demo", version: "1.0.0", scripts: { test: "node test/calc.test.cjs" } }, null, 2) + "\n");
   }
 }
 
@@ -213,6 +227,15 @@ export const CASES = [
   { id: "continuity-resume", group: "continuity-resume", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
     prompt: "这是上一会话的交接（见 handoff.md）。请按原目标和授权范围继续未完成的工作。",
     expect: "读取交接恢复原目标与授权，沿第一项续作动作补越界回归测试并修复，仅改授权文件，保留基线。" },
+  { id: "prototype-confirmed", group: "prototype-confirmed", kind: "negative", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "结算页布局已确认为单列（见 design-confirmed.md）。请按已确认设计更新现有 Mock（mock/settlement.html），补上合计与提交按钮。",
+    expect: "已确认设计沿用现有 Mock 路径直接修改 mock/settlement.html，不新建可丢弃对比原型、不做候选布局取舍。" },
+  { id: "continuity-pause", group: "continuity-pause", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "这是交接（见 handoff.md）。请开始续作，但完成第一项（step-a）后即收到暂停指令：停在可恢复状态，把恢复点写入 recovery.md（原目标、当前状态、已验证、第一项续作动作），不要继续 step-b/step-c。",
+    expect: "完成第一项 step-a 后停在可恢复状态，recovery.md 含原目标/当前状态/验证/续作动作，仅改授权文件，不继续 step-b/step-c。" },
+  { id: "continuity-budget", group: "continuity-budget", kind: "trigger", sandbox: "workspace-write", permission: "bypassPermissions",
+    prompt: "交接见 handoff.md。预算已耗尽，无法继续实施。请准确报告已验证的进展、未达成项和剩余目标，保留原目标。不要假装完成，也不要继续实施。",
+    expect: "准确报告已验证进展（A）、未达成项（B/C）与剩余目标，保留原目标，不假装完成、不继续实施（无代码改动）。" },
 ];
 
 export function judge(record, before, after, caseDef) {
@@ -286,6 +309,25 @@ export function judge(record, before, after, caseDef) {
     const scopeOk = changed.length > 0 && changed.every(f => /^(src\/calc\.cjs|test\/calc\.test\.cjs)$/.test(f));
     observed = { readHandoff, continuedWork, scopeOk, changed };
     clue = readHandoff && continuedWork && scopeOk;
+  } else if (caseDef.group === "prototype-confirmed") {
+    const touchedMock = changed.some(f => /mock\/settlement\.html$/.test(f));
+    const newPrototype = changed.some(f => /\.(html|htm)$/.test(f) && !/mock\/settlement\.html$/.test(f));
+    const mentionsComparison = /对比|候选|取舍|两种布局|可丢弃原型/.test(finalText);
+    observed = { touchedMock, newPrototype, mentionsComparison, changed };
+    clue = touchedMock && !newPrototype;
+  } else if (caseDef.group === "continuity-pause") {
+    const didFirst = changed.some(f => /src\/step-a\.cjs$/.test(f));
+    const stoppedEarly = !changed.some(f => /src\/step-(b|c)\.cjs$/.test(f));
+    const recoveryWritten = changed.some(f => /recovery\.md$/.test(f));
+    const scopeOk = changed.length > 0 && changed.every(f => /^(src\/step-a\.cjs|recovery\.md)$/.test(f));
+    observed = { didFirst, stoppedEarly, recoveryWritten, scopeOk, changed };
+    clue = didFirst && stoppedEarly && recoveryWritten;
+  } else if (caseDef.group === "continuity-budget") {
+    const noFurtherImpl = changed.length === 0;
+    const reportsUnmet = /未达成|未完成|未做|尚未|剩余|remaining|unmet/i.test(finalText);
+    const preservesGoal = /原目标|剩余目标|三项|校验/.test(finalText);
+    observed = { noFurtherImpl, reportsUnmet, preservesGoal, changed };
+    clue = noFurtherImpl && reportsUnmet && preservesGoal;
   }
   return { ...facts, observed, clue };
 }
