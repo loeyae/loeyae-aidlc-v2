@@ -1,9 +1,9 @@
 /**
  * harness/opencode/manifest.ts — OpenCode distribution.
  *
- * Projects core/ via package.json main entry:
+ * The installer places the OpenCode plugin and shared assets:
  *   - .opencode/plugins/loeyae-aidlc.js as plugin entry
- *   - skills injected via config.skills.paths
+ *   - the plugin adds SKILL.md to config.instructions
  */
 
 import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";

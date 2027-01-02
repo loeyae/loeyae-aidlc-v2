@@ -12,7 +12,7 @@ CLI 提供可选只读上下文、方法查询、完成视图、安装和独立�
 | mcp list / inspect / call / read | 从项目声明建立连接，枚举能力、调用工具或读取资源 |
 | references catalog / load | 按固定 Git 提交查询 Skill 的知识章节和适用范围 |
 | docx --help / export --help | 独立文档操作及其必要权限和产物校验 |
-| install / uninstall --harness <宿主> | 保护所有权的安装/卸载；--list 查看宿主 |
+| install / uninstall --harness <宿主> | 保护所有权的安装与卸载。用 `install --list` 查看宿主。CLI 拒绝 `uninstall --list`。 |
 | build --all | 从单一入口和规则源重建十个宿主 |
 | help migration | 查看不兼容升级说明 |
 

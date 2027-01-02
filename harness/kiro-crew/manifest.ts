@@ -6,7 +6,6 @@
  *   - Execution and delegation are owned by the host
  *   - No .kiro/hooks/ auto-trigger (hooks are advisory, executed by agent)
  *   - SKILL.md is the entry point (not AGENTS.md)
- *   - steering/ files are loaded by agent on-demand via file reads
  */
 
 import { coreDirs, type HarnessManifest } from "../../scripts/manifest-types.js";
