@@ -39,7 +39,7 @@ requires: ["docs:common/permissions.md"]
 
 ## 按需读取
 
-可用宿主等价读取或只读 CLI。先看元信息，再完整读取命中的约束及依赖。`catalog` 只枚举声明仓的规则目录，`select` 返回来源及命中原因，`load` 展开一个已选来源。用 `--tasks` 传显式任务名 JSON 数组。空结果不证明业务完成。
+可用宿主等价读取或只读 CLI。先看元信息，再完整读取命中的约束及依赖。`catalog` 枚举声明仓的规则目录，`select` 返回规则 ID、来源及命中原因。沿用选择时的项目、范围和任务参数，对每个所需 ID 执行 `load --rule <ID>` 获取单份正文。用 `--tasks` 传显式任务名 JSON 数组。空结果不证明业务完成。
 
 ```text
 loeyae-aidlc rules catalog --project <映射所在目录> --scope '{"operation":[]}'

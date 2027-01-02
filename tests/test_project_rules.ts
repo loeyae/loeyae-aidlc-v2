@@ -183,9 +183,21 @@ try {
   only(new ProjectRules(project).select({ operation: ["src/pages/new.tsx"] }), ["docs:base.md", "operation:base.md", "operation:forms.md"]);
   config.repositories.operation.root = previousRoot; saveConfig();
 
-  const cli = spawnSync(process.execPath, [path.join(repository, "bin/cli.js"), "rules", "select", "--project", project, "--scope", JSON.stringify(crossScope)], { cwd: roots.app, encoding: "utf8", windowsHide: true });
+  const runRules = (...args: string[]) => spawnSync(process.execPath, [path.join(repository, "bin/cli.js"), "rules", ...args], { cwd: roots.app, encoding: "utf8", windowsHide: true });
+  const scopeArgs = ["--project", project, "--scope", JSON.stringify(crossScope)];
+  const cli = runRules("select", ...scopeArgs);
   assert.equal(cli.status, 0, cli.stderr); only(JSON.parse(cli.stdout), ids(cross));
   assert(!cli.stdout.includes("JAVA_BODY"));
+  const missingRule = runRules("load", ...scopeArgs);
+  assert.equal(missingRule.status, 1, missingRule.stderr);
+  assert.equal(missingRule.stdout, "");
+  assert.match(missingRule.stderr, /rules load requires --rule <repository:rule\.md>.*rules select/);
+  const loadedRule = runRules("load", ...scopeArgs, "--rule", "operation:api.md");
+  assert.equal(loadedRule.status, 0, loadedRule.stderr);
+  assert.equal(JSON.parse(loadedRule.stdout).content.trim(), "OPERATION_API");
+  const help = runRules("--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^rules load --rule <repository:rule\.md>/m);
   const single = new ProjectRules(roots.mini); only(single.select({ self: [] }), ["self:base.md"]);
   write(path.join(project, "AGENTS.md"), "```aidlc-rules\nrepositories: {}\n");
   assert.throws(() => rules.select({ operation: [] }), /instructions changed/);

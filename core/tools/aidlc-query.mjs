@@ -243,7 +243,7 @@ function protocolSections(filename, titles) {
   return { file, sections: [...new Set(selected)].map(title => ({ title, ...selectSection(lines, outline, title) })) };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   try {
     const [mode, file, selector, ...extra] = process.argv.slice(2);
     if (mode === "reconcile") {

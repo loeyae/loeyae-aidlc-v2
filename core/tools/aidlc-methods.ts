@@ -1,7 +1,6 @@
 /** Read-only method catalog, raw lookup, and entry-aware loading. */
 import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 const root = new URL("../", import.meta.url);
 /** Defined as `true` only inside the self-contained portable bundle, where every module shares one URL. */
 const byteLimit = 64 * 1024;
@@ -32,6 +31,7 @@ export function readMethod(id: string) {
 export function loadMethod(id: string, rulesLoaded = false) {
   const method = methodSource(id);
   method.content = method.content.replace(methodPreambles, "");
+  if (!method.content.trim()) throw Error(`Method body is empty: ${id}`);
   if (rulesLoaded) return { method };
   return { commonRules: { source: commonRulesPath, content: readFileSync(new URL(commonRulesPath, root), "utf8") }, method };
 }
@@ -76,7 +76,7 @@ export function runMethodsCli(args: string[]) {
   throw Error(usage);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if ((import.meta as ImportMeta & { main: boolean }).main) {
   try { runMethodsCli(process.argv.slice(2)); }
   catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
 }
