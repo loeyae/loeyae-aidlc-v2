@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -84,6 +85,46 @@ function checkEntryProtocolCommands(entry: string, rendered: string, name: strin
   }
  }
  assert.equal(get("permissions.md", "实际授权").title, "实际授权");
+}
+
+function checkLinkedEntryCommands(base: string, entry: string, rendered: string) {
+ const method = /`node "<入口目录>\/([^"]+)" load <方法ID> --rules-loaded`/.exec(rendered);
+ const protocol = /`node "<入口目录>\/([^"]+)" protocol`/.exec(rendered);
+ assert(method && protocol, "the entry must declare both direct Node commands");
+
+ const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "aidlc linked entry "));
+ try {
+  const linked = path.join(temporary, "claude");
+  fs.symlinkSync(base, linked, "junction");
+  const entryDir = path.join(linked, path.relative(base, path.dirname(entry))).replaceAll("\\", "/");
+  const run = (tool: string, ...args: string[]) =>
+   spawnSync(process.execPath, [`${entryDir}/${tool}`, ...args], { cwd: root, encoding: "utf8", windowsHide: true });
+
+  const loaded = run(method[1], "load", "aidlc-acceptance-validation", "--rules-loaded");
+  assert.equal(loaded.status, 0, loaded.stderr);
+  assert(loaded.stdout, "the linked method command must print its body");
+  assert.match(JSON.parse(loaded.stdout).method.content, /使用约定数据及环境/);
+
+  const selected = run(protocol[1], "protocol", "verification.md", "#先短回归再集中核验", "#按实际影响验证");
+  assert.equal(selected.status, 0, selected.stderr);
+  assert(selected.stdout, "the linked protocol command must print its sections");
+  const { sections } = JSON.parse(selected.stdout);
+  assert.equal(sections.length, 2);
+  assert.match(sections[0].content, /按原命令和参数做最短缺陷及正常对照/);
+  assert.match(sections[1].content, /按风险补安全、约定性能和真实环境检查/);
+
+  const unknownMethod = run(method[1], "load", "aidlc-missing-method", "--rules-loaded");
+  assert.equal(unknownMethod.status, 1, unknownMethod.stderr);
+  assert.equal(unknownMethod.stdout, "");
+  assert.match(unknownMethod.stderr, /Unknown method/);
+
+  const unknownAnchor = run(protocol[1], "protocol", "verification.md", "#missing-anchor");
+  assert.equal(unknownAnchor.status, 1, unknownAnchor.stderr);
+  assert.equal(unknownAnchor.stdout, "");
+  assert.match(unknownAnchor.stderr, /missing|unknown/i);
+ } finally {
+  fs.rmSync(temporary, { recursive: true, force: true });
+ }
 }
 
 function checkPortableLoading(base: string) {
@@ -245,6 +286,7 @@ for(const name of fs.readdirSync("harness")){
  assert.equal(resolveLinks(embedded,path.dirname(entry)),resolveLinks(sourceRules,path.join(base,"knowledge/protocols")),`${name}: entry must inline the standalone rules with equivalent links`);
  assert(!rendered.includes("{{"),`${name}: unresolved entry template`);
  checkEntryProtocolCommands(entry, rendered, name);
+ if (name === "claude") checkLinkedEntryCommands(base, entry, rendered);
  const adapt=(file:string,bytes:Buffer)=>manifest.skillStyle==="claude"&&/[\\/]skills[\\/][^\\/]+[\\/]SKILL\.md$/.test(file)?Buffer.from(adaptClaudeSkill(bytes.toString("utf8"))):bytes;
  for(const mapping of manifest.coreDirs)for(const file of walk(path.join(root,"core",mapping.src))){const target=path.join(base,mapping.dst,path.relative(path.join(root,"core",mapping.src),file));if(target===entry)continue;assert.deepEqual(fs.readFileSync(target),adapt(target,fs.readFileSync(file)),target);files++;}
  const distributed=walk(output);assert(distributed.length<75,`${name}: distribution unexpectedly expanded`);

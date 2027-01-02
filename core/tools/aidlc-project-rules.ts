@@ -274,7 +274,12 @@ export class ProjectRules {
 }
 
 export function runProjectRulesCli(args: string[]) {
-  const usage = 'rules catalog|select|load --project <mapping-root> --scope <JSON repository-to-paths> [--tasks <JSON array>] [--rule <repository:rule.md>] | rules adapter --project <root> --repository <id> --host codex|kiro|skill';
+  const usage = [
+    "rules catalog [--project <mapping-root>] [--scope <JSON repository-to-paths>]",
+    "rules select [--project <mapping-root>] [--scope <JSON repository-to-paths>] [--tasks <JSON array>]",
+    "rules load --rule <repository:rule.md> [--project <mapping-root>] [--scope <JSON repository-to-paths>] [--tasks <JSON array>]",
+    "rules adapter [--project <mapping-root>] --repository <id> --host codex|kiro|skill",
+  ].join("\n");
   if (!args.length || args[0] === "--help") { console.log(usage); return; }
   const [mode, ...rest] = args, options: Record<string, string> = Object.create(null);
   if (!["catalog", "select", "load", "adapter"].includes(mode)) throw Error(usage);
@@ -283,6 +288,9 @@ export function runProjectRulesCli(args: string[]) {
     const name = rest[i].slice(2), value = rest[i + 1];
     if (!rest[i].startsWith("--") || !allowed.includes(name) || value === undefined || Object.hasOwn(options, name)) throw Error(usage);
     options[name] = value;
+  }
+  if (mode === "load" && !options.rule) {
+    throw Error("rules load requires --rule <repository:rule.md>. Use rules select with the same project, scope and tasks to find the rule ID.");
   }
   const rules = new ProjectRules(options.project || process.cwd());
   if (mode === "adapter") { console.log(JSON.stringify(rules.adapter(options.repository, options.host))); return; }
