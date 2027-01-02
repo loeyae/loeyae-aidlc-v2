@@ -28,7 +28,8 @@ function checkEntryProtocolCommands(entry: string, rendered: string, name: strin
  assert.match(mainline[1], /先读用户原指令并完整读适用项目指令/);
  assert.match(mainline[1], /用原命令和参数复现/);
  assert.match(mainline[1], /新增或修改行为先写会失败的测试，测试代价高时改用最接近的可执行检查/);
- assert.match(mainline[1], /沿消费者核对原验收，按原命令和参数复验/);
+ assert.match(mainline[1], /沿消费者核对原验收/);
+ assert.match(mainline[1], /同一候选的充分验收结果直接沿用，只补跑受影响项/);
  assert.match(mainline[1], /失败先返修/);
  assert.match(mainline[1], /分报实施、本地检查、业务或外部验收和交付/);
 
