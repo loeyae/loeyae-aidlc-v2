@@ -62,6 +62,33 @@
 | 差距 4 | 固定测量夹具，按假设逐轮保留或回退 | [`hillclimb`](https://github.com/cursor/plugins/blob/6806285baa693aa11896f68bdb1b9d12d54ff779/pstack/skills/poteto-mode/playbooks/hillclimb.md) | 有明确指标时试行 |
 | 可选 | 暂停恢复点与跨会话决策归属 | [`session-pickup`](https://github.com/cursor/plugins/blob/6806285baa693aa11896f68bdb1b9d12d54ff779/pstack/skills/poteto-mode/playbooks/session-pickup.md)、[`pause-safely`](https://github.com/cursor/plugins/blob/6806285baa693aa11896f68bdb1b9d12d54ff779/pstack/skills/poteto-mode/playbooks/pause-safely.md)、[`show-me-your-work`](https://github.com/cursor/plugins/blob/6806285baa693aa11896f68bdb1b9d12d54ff779/pstack/skills/show-me-your-work/SKILL.md) | 有恢复或归属缺口时试行 |
 
+### 1.5 验证与模型自验证的重复性评估（2027-01-02）
+
+问题：当前模型实施完成后普遍自行验证，AIDLC 的验证是否构成重复检查；pstack 如何处理同一问题。证据：本仓 AIDLC 源码与 pstack 本地稀疏克隆（HEAD 即对照版本 `6806285`，逐项核读）。本节为评估记录，不改变批次、方法目录与发布状态。
+
+**结论：设计上主体不重复。** 各验证层对象不同，与模型自验证的重叠仅在「跑测试/构建」这一动作本身；AIDLC 的增量在动作之外：
+
+| 层 | 对象 | 与模型自验证的关系 |
+|---|---|---|
+| TDD RED/GREEN（`core/skills/aidlc-test-driven-development/SKILL.md:14,22`） | 单条行为循环 | 基本重叠；增量是「先因目标行为缺失而失败」与禁降标 |
+| build-test-evidence（`core/skills/aidlc-build-test-evidence/SKILL.md:11-13`） | 最小充分复验范围与证据记录 | 动作重叠；增量是记录命令、输入、环境、退出码与缺口 |
+| code-review（`core/skills/aidlc-code-review/SKILL.md:13,15`） | diff 正确性与安全所依赖的关键事实 | 不可替代：自验证查「我建的能否跑」，审查查「是否破坏原意图」 |
+| acceptance-validation（`core/skills/aidlc-acceptance-validation/SKILL.md:10,14`） | 原需求/AC 逐条覆盖、消费者、真实环境 | 不可替代：自验证偏向已实现部分，AC 覆盖是反向查缺 |
+| completion（`core/knowledge/protocols/completion.md:7`） | 分报实施/本地验证/验收/交付，标注实测/推断/猜测 | 收口纪律，非检查动作 |
+
+已有防重复规则：先短回归、核对有效期后复用证据（`core/knowledge/protocols/verification.md:11-13,24`）；复审只查修复差异（`aidlc-code-review/SKILL.md:15`）；无专项判断缺口时只读点名方法（`core/knowledge/protocols/host-execution.md:15`）；核对强度按变化类型分级（`verification.md:17-22`）。**等价重跑属执行违反复用规则，而非规则要求。**
+
+**pstack 的处理**（路径相对 `pstack/`，版本 `6806285`）：
+
+1. 实现期把自验证标准化而非替代：逐单元「known-good state, one change, run the check, proceed」，工具代改仍跑逐单元检查（`skills/principle-sequence-verifiable-units/SKILL.md:9-11`）；在真实对应表面验证，Inconclusive 或错误表面不算通过（`skills/poteto-mode/playbooks/feature.md:13`）。
+2. prove-it-works 只认真实产物，明确排除 self-report、缓存输出、「it compiles」、文件 mtime 等代理；能脚本化就脚本化（`skills/principle-prove-it-works/SKILL.md:3,9-11`）。
+3. 交付期无条件非作者裁决：每 PR 一个独立云代理验证者，用配套 control skill 按用户方式实跑、parent 对 head，出具 PASS/PASS+NOTES/FAIL；「Only a verdict from an agent that did not write the code counts」，绿 CI 与 bot 好评不算裁决（`skills/poteto-mode/playbooks/shipping.md:5`）。
+4. 用脚本化与裁决存活降低重复成本：control skill 交付前须端到端实跑一次（`skills/create-verification-skill/SKILL.md:40`）；`git patch-id` 判定旧裁决是否仍覆盖当前补丁，仅测试/文档/lint 差异且构建等价时存活，漂移则重跑（`shipping.md:7`），与 AIDLC 证据复用规则同构。
+
+**关键差异**：独立裁决触发条件——pstack 按 PR 无条件，AIDLC 仅高风险或跨边界按授权/项目约定（`aidlc-acceptance-validation/SKILL.md:14`、`aidlc-code-review/SKILL.md:17`）。低风险场景 AIDLC 更省，pstack 更贵但独立性更强；两者对模型自验证的立场一致：必要但不充分。AIDLC 独有：证据有效期/复用协议、实测-推断-猜测标注、按 AC 的 reconcile 覆盖核对；pstack 独有而 AIDLC 未无条件采纳：逐 PR 非作者裁决、patch-id 裁决存活（后者已列入 §4.2）。
+
+**未量化项**：§6.2 行为评测未单测「模型自验证后是否等价重跑」，现有证据不足以断言存在系统性重复。如需量化，按 §6.2 口径补触发用例（固定任务，从会话记录核对命令等价性），按真实需求另评，不入当前批次。
+
 ---
 
 ## 2. 实施边界与分发约束
